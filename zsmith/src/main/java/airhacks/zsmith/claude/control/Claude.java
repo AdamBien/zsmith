@@ -105,7 +105,9 @@ public interface Claude {
         return Optional.of(new ProjectHeader(name, value));
     }
 
-    enum Capability { TEMPERATURE, EFFORT, ADAPTIVE_THINKING }
+    /// What a model accepts on the wire. `FORCED_TOOL_CHOICE` is `tool_choice: any`, which the
+    /// 5.5 generation answers with 400 — the opening turn's demand is left out for such a model.
+    enum Capability { TEMPERATURE, EFFORT, ADAPTIVE_THINKING, FORCED_TOOL_CHOICE }
 
     /// The HTTP wire format a model speaks. `ANTHROPIC` is the native Messages API
     /// (`/anthropic/v1/messages`); `OPENAI` is the OpenAI-compatible Chat Completions API
@@ -117,12 +119,13 @@ public interface Claude {
     /// The model catalog, declared newest release first: a partial name that matches several
     /// entries (`opus`) resolves to the first, so it always means the current generation.
     enum Models {
-        CLAUDE_5_OPUS("claude-opus-5", "claude-opus-4-8", 64_000, EnumSet.of(Capability.EFFORT, Capability.ADAPTIVE_THINKING), Wire.ANTHROPIC),
-        CLAUDE_48_OPUS("claude-opus-4-8", Claude.fallbackModelName, 32_000, EnumSet.of(Capability.EFFORT, Capability.ADAPTIVE_THINKING), Wire.ANTHROPIC),
-        CLAUDE_47_OPUS("claude-opus-4-7", Claude.fallbackModelName, 32_000, EnumSet.of(Capability.EFFORT, Capability.ADAPTIVE_THINKING), Wire.ANTHROPIC),
-        CLAUDE_46_OPUS("claude-opus-4-6", Claude.fallbackModelName, 32_000, EnumSet.of(Capability.EFFORT, Capability.ADAPTIVE_THINKING), Wire.ANTHROPIC),
+        CLAUDE_55_OPUS("claude-opus-5-5", "claude-opus-5", 64_000, EnumSet.of(Capability.EFFORT, Capability.ADAPTIVE_THINKING), Wire.ANTHROPIC),
+        CLAUDE_5_OPUS("claude-opus-5", "claude-opus-4-8", 64_000, EnumSet.of(Capability.EFFORT, Capability.ADAPTIVE_THINKING, Capability.FORCED_TOOL_CHOICE), Wire.ANTHROPIC),
+        CLAUDE_48_OPUS("claude-opus-4-8", Claude.fallbackModelName, 32_000, EnumSet.of(Capability.EFFORT, Capability.ADAPTIVE_THINKING, Capability.FORCED_TOOL_CHOICE), Wire.ANTHROPIC),
+        CLAUDE_47_OPUS("claude-opus-4-7", Claude.fallbackModelName, 32_000, EnumSet.of(Capability.EFFORT, Capability.ADAPTIVE_THINKING, Capability.FORCED_TOOL_CHOICE), Wire.ANTHROPIC),
+        CLAUDE_46_OPUS("claude-opus-4-6", Claude.fallbackModelName, 32_000, EnumSet.of(Capability.EFFORT, Capability.ADAPTIVE_THINKING, Capability.FORCED_TOOL_CHOICE), Wire.ANTHROPIC),
         CLAUDE_46_SONNET(Claude.fallbackModelName, Claude.fallbackModelName, 64_000, EnumSet.allOf(Capability.class), Wire.ANTHROPIC),
-        NVIDIA_NEMOTRON_SUPER_3_120B("nvidia.nemotron-super-3-120b", "nvidia.nemotron-super-3-120b", 32_000, EnumSet.of(Capability.TEMPERATURE), Wire.OPENAI);
+        NVIDIA_NEMOTRON_SUPER_3_120B("nvidia.nemotron-super-3-120b", "nvidia.nemotron-super-3-120b", 32_000, EnumSet.of(Capability.TEMPERATURE, Capability.FORCED_TOOL_CHOICE), Wire.OPENAI);
 
         private String modelName;
         private String fallbackModelName;
@@ -164,20 +167,38 @@ public interface Claude {
                     .contains(partialName.toLowerCase());
         }
 
+        boolean named(String name) {
+            return this.modelName.equalsIgnoreCase(name);
+        }
+
+        /// The Anthropic namespace Bedrock expects (`anthropic.claude-opus-5-5`) is the one
+        /// [Claude#modelName(Models)] adds itself, so a name carrying it still names the entry.
+        static String withoutNamespace(String name) {
+            var namespace = "anthropic.";
+            return name.regionMatches(true, 0, namespace, 0, namespace.length())
+                    ? name.substring(namespace.length())
+                    : name;
+        }
+
         public static Models fromSystemProperty() {
             var modelInput = System.getProperty("model");
             return fromPartialMatch(modelInput)
             .orElse(defaultModel);
         }
 
-        /// The first match in declaration order, so an ambiguous partial resolves to the most
-        /// recently released model.
+        /// An exact name wins, so `claude-opus-5` keeps meaning Claude Opus 5 although
+        /// `claude-opus-5-5` contains it; otherwise the first match in declaration order, so an
+        /// ambiguous partial resolves to the most recently released model.
         public static Optional<Models> fromPartialMatch(String partialName) {
             if (partialName == null)
                 return Optional.empty();
+            var name = withoutNamespace(partialName);
             return Stream.of(values())
-                    .filter(model -> model.matches(partialName))
-                    .findFirst();
+                    .filter(model -> model.named(name))
+                    .findFirst()
+                    .or(() -> Stream.of(values())
+                            .filter(model -> model.matches(name))
+                            .findFirst());
         }
     }
 
@@ -223,15 +244,7 @@ public interface Claude {
         if (currentModel.wire() == Wire.OPENAI) {
             return invokeOpenAICompatible(system, messages, tools, temperature, toolChoice);
         }
-        var payloadJSON = claudeMessage(currentModel, messages, temperature, system);
-        payloadJSON.put("model", modelName(currentModel));
-        if (tools != null && !tools.isEmpty()) {
-            payloadJSON.put("tools", tools);
-            if (toolChoice == ToolChoice.required) {
-                payloadJSON.put("tool_choice", new JSONObject().put("type", "any"));
-            }
-        }
-        var payload = payloadJSON.toString();
+        var payload = claudeRequest(currentModel, messages, tools, temperature, system, toolChoice).toString();
         Log.request(payload);
         Log.llm(">> " + payload);
         var answer = invoke(payload);
@@ -293,13 +306,30 @@ public interface Claude {
         return payload;
     }
 
+    /// The full request body: the settings the model accepts, its wire name, and the tools with
+    /// the turn's tool choice. A demanded tool call (`tool_choice: any`) goes only to a model that
+    /// accepts a forced tool choice; the 5.5 generation answers it with 400, so there the opening
+    /// turn is left to the model like every later one.
+    static JSONObject claudeRequest(Models model, JSONArray messages, JSONArray tools, float temperature,
+            String system, ToolChoice toolChoice) {
+        var payload = claudeMessage(model, messages, temperature, system);
+        payload.put("model", modelName(model));
+        if (tools != null && !tools.isEmpty()) {
+            payload.put("tools", tools);
+            if (toolChoice == ToolChoice.required && model.supports(Capability.FORCED_TOOL_CHOICE)) {
+                payload.put("tool_choice", new JSONObject().put("type", "any"));
+            }
+        }
+        return payload;
+    }
+
     static JSONObject thinkingConfig(Models model) {
         if (!model.supports(Capability.ADAPTIVE_THINKING)) return null;
         var mode = ZCfg.string("claude.thinking", null);
         if (mode == null || mode.isBlank()) return null;
         if (refusesDisabledThinking(model, mode)) {
             Log.warning("%s rejects thinking=%s at effort=%s — sending without a thinking mode, adaptive thinking applies"
-                    .formatted(model.modelName(), mode, effort()));
+                    .formatted(model.modelName(), mode, effort().isBlank() ? "default" : effort()));
             return null;
         }
         var thinking = new JSONObject().put("type", mode);
@@ -311,12 +341,18 @@ public interface Claude {
     }
 
     /// Claude Opus 5 thinks by default and accepts `thinking: disabled` only up to `high` effort;
-    /// above that the API answers 400. Omitting the thinking mode lets the request go through with
-    /// adaptive thinking, which is what the model does on its own anyway.
+    /// above that the API answers 400. Claude Opus 5.5 answers 400 at every effort. Omitting the
+    /// thinking mode lets the request go through with adaptive thinking, which is what the model
+    /// does on its own anyway.
     static boolean refusesDisabledThinking(Models model, String thinkingMode) {
-        return model == Models.CLAUDE_5_OPUS
-                && "disabled".equals(thinkingMode)
-                && Set.of("xhigh", "max").contains(effort());
+        if (!"disabled".equals(thinkingMode)) {
+            return false;
+        }
+        return switch (model) {
+            case CLAUDE_55_OPUS -> true;
+            case CLAUDE_5_OPUS -> Set.of("xhigh", "max").contains(effort());
+            default -> false;
+        };
     }
 
     static String effort() {

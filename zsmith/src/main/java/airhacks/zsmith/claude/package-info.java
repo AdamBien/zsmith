@@ -25,6 +25,8 @@
 /// - R2.2 — When a partial name matches exactly one catalog model, the BC shall select it, disregarding case.
 /// - R2.3 — If a partial name matches several catalog models, then the BC shall select the most recently released one. _(why: `opus` should mean the current Opus, not whichever entry happened to be declared first)_
 /// - R2.4 — If the configured name matches no catalog model, then the BC shall select from the requested name, and failing that the default.
+/// - R2.5 — When a name equals a catalog model's name, the BC shall select that model ahead of any partial match. _(why: `claude-opus-5` is contained in `claude-opus-5-5`, and an exact name must keep meaning what it says)_
+/// - R2.6 — The BC shall disregard the Anthropic namespace when matching a name. _(why: `anthropic.claude-opus-5-5` names the same catalog model, under the prefix the BC itself adds for Bedrock)_
 ///
 /// ### R3: Name the model for the provider
 /// - R3.1 — The BC shall send the selected model under its catalog name.
@@ -36,6 +38,13 @@
 /// - R4.2 — The BC shall include effort only for a model that accepts it.
 /// - R4.3 — The BC shall include a thinking mode only for a model that accepts it.
 /// - R4.4 — If thinking is configured off while effort is configured above high for Claude Opus 5, then the BC shall send the request without a thinking mode and warn that adaptive thinking applies. _(why: the provider refuses that combination outright, and a warned request that succeeds beats a failed run)_
+/// - R4.5 — The BC shall demand a tool call only from a model that accepts a forced tool choice. _(why: the provider answers `tool_choice: any` with 400 for the 5.5 generation, and an opening turn left to the model beats a failed run)_
+///
+/// ### R5: Offer Claude Opus 5.5
+/// - R5.1 — The BC shall offer Claude Opus 5.5 as a selectable model that accepts effort and adaptive thinking, and neither temperature nor a forced tool choice. _(why: the 5.5 generation rejects sampling parameters and forced tool use outright)_
+/// - R5.2 — The BC shall allow Claude Opus 5.5 up to 64,000 output tokens per response.
+/// - R5.3 — The BC shall name Claude Opus 5 as the model to retry with when Claude Opus 5.5 is overloaded. _(why: the previous release of the same tier)_
+/// - R5.4 — If thinking is configured off for Claude Opus 5.5, then the BC shall send the request without a thinking mode and warn that adaptive thinking applies, whatever the effort. _(why: Claude Opus 5.5 refuses disabled thinking at every effort, not only above high)_
 ///
 /// ## Decisions
 /// - D1 — This doc declares model selection only, inside the existing `claude` BC. _(why: the feature touches nothing else; rejected: a full spec of the call contract in one step, and a separate `models` BC extracted from the catalog)_
@@ -44,6 +53,9 @@
 /// - D4 — Claude Opus 5 retries on overload with Claude Opus 4.8. _(why: same tier; rejected: Claude Sonnet 5, and the shared fallback name the other entries use)_
 /// - D5 — An ambiguous partial name resolves to the most recently released match. _(why: matches how people abbreviate; rejected: failing on ambiguity with a candidate list)_
 /// - D6 — Disabled thinking above high effort is dropped with a warning. _(why: the run completes; rejected: refusing the configuration before sending, and sending it unchanged so the provider's error surfaces)_
+/// - D7 — Claude Opus 5 stays the default model, Claude Opus 5.5 is opt-in. _(why: the entry exists so a configured Opus 5.5 works, not to move every run; rejected: switching the default in the same change)_
+/// - D8 — A demanded tool call is left out without a warning for a model that rejects it. _(why: the demand is an optimisation of the opening turn, not a setting the user chose; rejected: a warning on every opening turn, and refusing the model)_
+/// - D9 — Claude Opus 5.5 retries on overload with Claude Opus 5. _(why: same tier, previous release; rejected: Claude Opus 4.8 as for Opus 5)_
 ///
 /// ## Out of scope
 /// <!-- weighed and deliberately excluded -->
