@@ -9,6 +9,9 @@ import airhacks.zsmith.skills.boundary.SkillStore;
 
 void main() throws IOException {
     var tempDir = Files.createTempDirectory("zunit-eagerskills");
+    // the agent reads the configuration once, when its class loads: the property has to be in
+    // place before the first agent is constructed, or the name-addressable scenario never sees it
+    System.setProperty("skills.directories", tempDir.toString());
     try {
         var skillDir = tempDir.resolve("java-conventions");
         Files.createDirectories(skillDir);
@@ -37,16 +40,12 @@ void main() throws IOException {
         assert !lazy.systemPrompt().contains("use records by default")
                 : "catalog-based prompt must not inline skill content: " + lazy.systemPrompt();
 
-        System.setProperty("skills.directories", tempDir.toString());
-        try {
-            var configured = new Agent("configured", "You review code.")
-                    .withEagerSkills("java-conventions");
-            assert configured.systemPrompt().contains("use records by default")
-                    : "skills.directories should make the skill name-addressable: " + configured.systemPrompt();
-        } finally {
-            System.clearProperty("skills.directories");
-        }
+        var configured = new Agent("configured", "You review code.")
+                .withEagerSkills("java-conventions");
+        assert configured.systemPrompt().contains("use records by default")
+                : "skills.directories should make the skill name-addressable: " + configured.systemPrompt();
     } finally {
+        System.clearProperty("skills.directories");
         deleteRecursively(tempDir);
     }
 }
