@@ -7,13 +7,15 @@ import java.util.Properties;
 
 import airhacks.zsmith.claude.boundary.ClaudeModels;
 import airhacks.zsmith.claude.control.Claude.Capability;
+import airhacks.zsmith.claude.control.Claude.BedrockEndpoint;
 import airhacks.zsmith.claude.control.Claude.Models;
+import airhacks.zsmith.claude.control.Claude.Wire;
 import airhacks.zsmith.configuration.control.ZCfg;
 import airhacks.zsmith.json.JSONArray;
 import airhacks.zsmith.json.JSONObject;
 import airhacks.zsmith.llm.entity.ToolChoice;
 
-/// Traces claude spec R1.1–R1.4, R2.1–R2.6, R3.1–R3.3, R4.1–R4.5 and R5.1–R5.4 — see
+/// Traces claude spec R1.1–R1.4, R2.1–R2.7, R3.1–R3.5, R4.1–R4.5, R5.1–R5.4 and R6.1–R6.5 — see
 /// src/main/java/airhacks/zsmith/claude/package-info.java
 ///
 /// Every case reloads the configuration from a cleared baseline, so the model under test is
@@ -26,9 +28,12 @@ void main() {
 
     offersClaudeOpus5();
     offersClaudeOpus55();
+    offersAmazonErgo();
     selectsAModelByName();
     namesTheModelForTheProvider();
+    resolvesTheEndpointForTheModel();
     carriesOnlyWhatTheModelAccepts();
+    shapesTheOpenAIRequestForTheModel();
     demandsAToolCallOnlyWhereAccepted();
 
     System.out.println("ClaudeModelSelectionTest passed");
@@ -72,6 +77,25 @@ void offersClaudeOpus55() {
     assert "claude-opus-5".equals(opus55.fallbackModelName()) : "R5.3 — expected claude-opus-5 as retry model, got " + opus55.fallbackModelName();
 }
 
+// R6.1 — The BC shall offer Amazon Ergo-1.0 as a selectable model that accepts effort, and
+// neither temperature, a thinking mode, nor a forced tool choice.
+// R6.2 — The BC shall allow Amazon Ergo-1.0 up to 32,000 output tokens per response.
+// R6.3 — The BC shall speak to Amazon Ergo-1.0 over the OpenAI-compatible wire.
+void offersAmazonErgo() {
+    reload(props -> props.setProperty("claude.model", "amazon.ergo-1.0"));
+    var ergo = ClaudeModels.selectModel();
+    assert ergo == Models.AMAZON_ERGO_1_0 : "R6.1 — expected Amazon Ergo-1.0, got " + ergo;
+    assert "amazon.ergo-1.0".equals(ergo.modelName()) : "R6.1 — expected amazon.ergo-1.0, got " + ergo.modelName();
+    assert ergo.supports(Capability.EFFORT) : "R6.1 — Amazon Ergo-1.0 accepts effort";
+    assert !ergo.supports(Capability.TEMPERATURE) : "R6.1 — Amazon Ergo-1.0 accepts no temperature";
+    assert !ergo.supports(Capability.ADAPTIVE_THINKING) : "R6.1 — Amazon Ergo-1.0 accepts no thinking mode";
+    assert !ergo.supports(Capability.FORCED_TOOL_CHOICE) : "R6.1 — Amazon Ergo-1.0 accepts no forced tool choice";
+    assert ergo.maxTokens() == 32_000 : "R6.2 — expected 32000 output tokens, got " + ergo.maxTokens();
+    assert ergo.wire() == Wire.OPENAI : "R6.3 — Amazon Ergo-1.0 speaks the OpenAI-compatible wire, got " + ergo.wire();
+    assert ergo.bedrockEndpoint() == BedrockEndpoint.RUNTIME : "R6.4 — Amazon Ergo-1.0 is served from bedrock-runtime, got " + ergo.bedrockEndpoint();
+    assert "amazon.ergo-1.0".equals(ergo.fallbackModelName()) : "D14 — expected amazon.ergo-1.0 as retry model, got " + ergo.fallbackModelName();
+}
+
 // R2.1 — When a model is configured, the BC shall select the catalog model it names ahead of a
 // requested name and the default.
 // R2.2 — When a partial name matches exactly one catalog model, the BC shall select it, disregarding case.
@@ -82,6 +106,7 @@ void offersClaudeOpus55() {
 // R2.5 — When a name equals a catalog model's name, the BC shall select that model ahead of any
 // partial match.
 // R2.6 — The BC shall disregard the Anthropic namespace when matching a name.
+// R2.7 — The BC shall disregard a cross-Region inference profile when matching a name.
 void selectsAModelByName() {
     record Case(String id, String configured, String requested, Models expected) {}
     var cases = List.of(
@@ -98,7 +123,14 @@ void selectsAModelByName() {
         new Case("R2.5", null, "claude-opus-5", Models.CLAUDE_5_OPUS),
         new Case("R2.6", "anthropic.claude-opus-5-5", null, Models.CLAUDE_55_OPUS),
         new Case("R2.6", "Anthropic.claude-opus-5", null, Models.CLAUDE_5_OPUS),
-        new Case("R2.6", "anthropic.opus", null, Models.CLAUDE_55_OPUS)
+        new Case("R2.6", "anthropic.opus", null, Models.CLAUDE_55_OPUS),
+        new Case("R2.2", "ergo", null, Models.AMAZON_ERGO_1_0),
+        new Case("R2.5", "amazon.ergo-1.0", null, Models.AMAZON_ERGO_1_0),
+        new Case("R2.7", "global.amazon.ergo-1.0", null, Models.AMAZON_ERGO_1_0),
+        new Case("R2.7", "US.amazon.ergo-1.0", null, Models.AMAZON_ERGO_1_0),
+        new Case("R2.7", null, "global.amazon.ergo-1.0", Models.AMAZON_ERGO_1_0),
+        new Case("R2.7", "eu.anthropic.claude-opus-5", null, Models.CLAUDE_5_OPUS),
+        new Case("R2.7", "us.anthropic.claude-opus-5-5", null, Models.CLAUDE_55_OPUS)
     );
     for (var c : cases) {
         reload(props -> {
@@ -115,6 +147,10 @@ void selectsAModelByName() {
 // R3.2 — While Bedrock is the provider, when the name carries no namespace, the BC shall prefix it
 // with the Anthropic namespace.
 // R3.3 — If a configured name matches no catalog model, then the BC shall send the configured name as given.
+// R3.4 — While Bedrock is the provider, when the selected model is offered through cross-Region
+// inference only and the name carries no inference profile, the BC shall prefix it with the global profile.
+// R3.5 — While Bedrock is the provider, when the configured name carries an inference profile,
+// the BC shall send it as given.
 void namesTheModelForTheProvider() {
     record Case(String id, String provider, String configured, Models model, String expected) {}
     var cases = List.of(
@@ -123,7 +159,14 @@ void namesTheModelForTheProvider() {
         new Case("R3.2", "bedrock", "anthropic.claude-opus-5", Models.CLAUDE_5_OPUS, "anthropic.claude-opus-5"),
         new Case("R3.2", "bedrock", null, Models.CLAUDE_55_OPUS, "anthropic.claude-opus-5-5"),
         new Case("R3.2", "bedrock", "anthropic.claude-opus-5-5", Models.CLAUDE_55_OPUS, "anthropic.claude-opus-5-5"),
-        new Case("R3.3", "claude", "claude-haiku-4-5", Models.CLAUDE_5_OPUS, "claude-haiku-4-5")
+        new Case("R3.3", "claude", "claude-haiku-4-5", Models.CLAUDE_5_OPUS, "claude-haiku-4-5"),
+        new Case("R3.1", "claude", null, Models.AMAZON_ERGO_1_0, "amazon.ergo-1.0"),
+        new Case("R3.4", "bedrock", null, Models.AMAZON_ERGO_1_0, "global.amazon.ergo-1.0"),
+        new Case("R3.4", "bedrock", "amazon.ergo-1.0", Models.AMAZON_ERGO_1_0, "global.amazon.ergo-1.0"),
+        new Case("R3.5", "bedrock", "us.amazon.ergo-1.0", Models.AMAZON_ERGO_1_0, "us.amazon.ergo-1.0"),
+        new Case("R3.5", "bedrock", "global.amazon.ergo-1.0", Models.AMAZON_ERGO_1_0, "global.amazon.ergo-1.0"),
+        new Case("R3.5", "bedrock", "us.anthropic.claude-opus-5", Models.CLAUDE_5_OPUS, "us.anthropic.claude-opus-5"),
+        new Case("R3.2", "bedrock", null, Models.NVIDIA_NEMOTRON_SUPER_3_120B, "nvidia.nemotron-super-3-120b")
     );
     for (var c : cases) {
         reload(props -> {
@@ -134,6 +177,32 @@ void namesTheModelForTheProvider() {
         assert c.expected().equals(name)
             : "%s — provider=%s configured=%s: expected %s, got %s".formatted(c.id(), c.provider(), c.configured(), c.expected(), name);
     }
+}
+
+// R6.4 — While Bedrock is the provider, the BC shall send Amazon Ergo-1.0 to the bedrock-runtime
+// Chat Completions route of the configured Region.
+// R6.5 — While Bedrock is the provider, the BC shall keep every other catalog model on bedrock-mantle.
+void resolvesTheEndpointForTheModel() {
+    record Case(String id, Models model, String expected) {}
+    var cases = List.of(
+        new Case("R6.4", Models.AMAZON_ERGO_1_0, "https://bedrock-runtime.eu-central-1.amazonaws.com/openai/v1/chat/completions"),
+        new Case("R6.5", Models.NVIDIA_NEMOTRON_SUPER_3_120B, "https://bedrock-mantle.eu-central-1.api.aws/v1/chat/completions"),
+        new Case("R6.5", Models.CLAUDE_55_OPUS, "https://bedrock-mantle.eu-central-1.api.aws/anthropic/v1/messages")
+    );
+    for (var c : cases) {
+        reload(props -> {
+            props.setProperty("llm.provider", "bedrock");
+            props.setProperty("bedrock.region", "eu-central-1");
+        });
+        var endpoint = ClaudeModels.resolveEndpoint(c.model()).toString();
+        assert c.expected().equals(endpoint)
+            : "%s — %s: expected %s, got %s".formatted(c.id(), c.model(), c.expected(), endpoint);
+    }
+
+    reload(_ -> {});
+    var anthropic = ClaudeModels.resolveEndpoint(Models.AMAZON_ERGO_1_0).toString();
+    assert "https://api.anthropic.com/v1/messages".equals(anthropic)
+        : "off Bedrock the native endpoint stays, got " + anthropic;
 }
 
 // R4.1 — The BC shall include temperature only for a model that accepts it.
@@ -186,6 +255,39 @@ void carriesOnlyWhatTheModelAccepts() {
     assert console55.contains("adaptive thinking") : "R5.4 — expected a warning that adaptive thinking applies, console was: " + console55;
 }
 
+// R6.1 — Amazon Ergo-1.0 accepts effort, and neither temperature nor a forced tool choice.
+// R6.2 — The BC shall allow Amazon Ergo-1.0 up to 32,000 output tokens per response.
+// R6.3 — The BC shall speak to Amazon Ergo-1.0 over the OpenAI-compatible wire and send a
+// configured effort as reasoning_effort.
+void shapesTheOpenAIRequestForTheModel() {
+    reload(props -> {
+        props.setProperty("llm.provider", "bedrock");
+        props.setProperty("bedrock.region", "us-west-2");
+        props.setProperty("claude.effort", "high");
+        props.setProperty("claude.thinking", "adaptive");
+    });
+    var ergo = composeWithTools(Models.AMAZON_ERGO_1_0, ToolChoice.required);
+    assert "global.amazon.ergo-1.0".equals(ergo.optString("model", null)) : "R6.3 — expected the global profile as model, request was " + ergo;
+    assert ergo.has("messages") && !ergo.has("system") : "R6.3 — Chat Completions carries the system prompt as a message, request was " + ergo;
+    assert "high".equals(ergo.optString("reasoning_effort", null)) : "R6.3 — expected reasoning_effort high, request was " + ergo;
+    assert !ergo.has("output_config") : "R6.3 — effort travels as reasoning_effort, not output_config, request was " + ergo;
+    assert !ergo.has("temperature") : "R6.1 — Amazon Ergo-1.0 takes no temperature, request was " + ergo;
+    assert !ergo.has("thinking") : "R6.1 — Amazon Ergo-1.0 takes no thinking mode, request was " + ergo;
+    assert ergo.has("tools") && !ergo.has("tool_choice") : "R6.1 — the tools stay, the demand goes, request was " + ergo;
+    assert ergo.optInt("max_tokens") == 32_000 : "R6.2 — expected max_tokens 32000, request was " + ergo;
+
+    reload(_ -> {});
+    var quiet = compose(Models.AMAZON_ERGO_1_0);
+    assert !quiet.has("reasoning_effort") : "R6.3 — no configured effort, no reasoning_effort, request was " + quiet;
+    assert !quiet.has("tools") && !quiet.has("tool_choice") : "R6.3 — a toolless request stays toolless, request was " + quiet;
+
+    reload(props -> props.setProperty("claude.effort", "high"));
+    var nemotron = composeWithTools(Models.NVIDIA_NEMOTRON_SUPER_3_120B, ToolChoice.required);
+    assert nemotron.has("temperature") : "R4.1 — NVIDIA Nemotron keeps its temperature, request was " + nemotron;
+    assert "required".equals(nemotron.optString("tool_choice", null)) : "R4.5 — NVIDIA Nemotron keeps the demand, request was " + nemotron;
+    assert !nemotron.has("reasoning_effort") : "R4.2 — NVIDIA Nemotron takes no effort, request was " + nemotron;
+}
+
 // R4.5 — The BC shall demand a tool call only from a model that accepts a forced tool choice.
 void demandsAToolCallOnlyWhereAccepted() {
     reload(_ -> {});
@@ -232,7 +334,7 @@ String captureConsole(Runnable action) {
 /// Repopulates ZCfg from system properties only — every key this BC reads is cleared first so
 /// each case starts from a known-empty baseline, then the mutator sets just what it needs.
 void reload(Consumer<Properties> mutator) {
-    for (var key : List.of("llm.provider", "claude.model", "model", "claude.thinking", "claude.effort")) {
+    for (var key : List.of("llm.provider", "claude.model", "model", "claude.thinking", "claude.effort", "bedrock.region")) {
         System.clearProperty(key);
     }
     mutator.accept(System.getProperties());

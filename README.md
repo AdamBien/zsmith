@@ -180,7 +180,7 @@ Two openings are left to the model:
 
 - A continued conversation: a subagent delegated to a second time, or a session on its next message. The tool choice is part of what the prompt cache is keyed on, so forcing it for one turn re-writes every earlier message at write price. See [what invalidates the cache](https://docs.claude.com/en/docs/build-with-claude/prompt-caching).
 - An agent whose only tool is `report_improvement`. Forced to call something, it reports an improvement nobody noticed, and the answer costs a second turn.
-- A model that rejects a forced tool choice. Claude Opus 5.5 answers `tool_choice: any` with a 400, so for `claude.model=claude-opus-5-5` the opening turn is left to the model as well.
+- A model that rejects a forced tool choice. Claude Opus 5.5 answers `tool_choice: any` with a 400, so for `claude.model=claude-opus-5-5` the opening turn is left to the model as well. Amazon Ergo-1.0 is treated the same way until Bedrock documents `tool_choice: required` for it.
 
 Switch it off for an endpoint that does not accept the field, or for an agent whose first answer is legitimately prose:
 
@@ -442,6 +442,35 @@ For such models zsmith derives:
 > **`bedrock.project.id` applies only while `llm.provider=bedrock`.** A global `bedrock.project.id` in `~/.zsmith/app.properties` outlives an agent that switches back with `llm.provider=claude`, so it is deliberately ignored off Bedrock — a Bedrock project id sent to `api.anthropic.com` answers `400 … anthropic-workspace-id header must be a valid workspace ID`. Set `anthropic.workspace.id` when the native API really should carry a workspace.
 
 > **Regions are limited and change over time.** This model is offered only in specific regions, and a region that works today may not be the one in your existing Bedrock config. If you get a "model isn't supported"/availability error, check the current regions on the [model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-nvidia-nemotron-super-3-120b.html) and set `bedrock.region` accordingly.
+
+##### Amazon Ergo-1.0 (bedrock-runtime)
+
+[Amazon Ergo-1.0](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html) is Amazon's open-weight coding model. It also speaks Chat Completions, but it is offered through **cross-Region inference profiles only** (`global.amazon.ergo-1.0`, `us.amazon.ergo-1.0`), and those are routed by the `bedrock-runtime` endpoint, not by `bedrock-mantle`. zsmith knows this from the model id and switches host, path, and profile on its own, still under `llm.provider=bedrock`:
+
+```properties
+llm.provider=bedrock
+
+# any commercial region: the global profile routes from all of them
+bedrock.region=eu-central-1
+
+bedrock.api.key=bedrock-api-...
+
+# sent as global.amazon.ergo-1.0; configure us.amazon.ergo-1.0 for US-only routing
+claude.model=amazon.ergo-1.0
+
+# the model always reasons; low | medium | high | xhigh | max, sent as reasoning_effort
+claude.effort=medium
+```
+
+For this model zsmith derives:
+
+- **endpoint** → `https://bedrock-runtime.<region>.amazonaws.com/openai/v1/chat/completions`
+- **model** → a bare `amazon.ergo-1.0` is sent as `global.amazon.ergo-1.0`; a name that already carries a profile (`us.amazon.ergo-1.0`) is sent as given, and both still select the catalog entry
+- **effort** → `claude.effort` goes out as `reasoning_effort`; temperature and the forced first tool call are left off the wire, since Bedrock does not document them for the model
+- **output** → up to 32,000 tokens per response; Bedrock reserves the full limit against the account quota on every request, and the model needs at least 8,192 because reasoning counts against it
+- **auth and project header** → as for Nemotron: `Authorization: Bearer <bedrock.api.key>`, `openai-project` from `bedrock.project.id`
+
+The IAM identity behind the API key needs `bedrock:InvokeModel` on both inference profiles and on the foundation model; see [Use Amazon Ergo-1.0 with coding tools](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0-coding-tools.html) for the policy. A `400 Invocation of model ID amazon.ergo-1.0 with in-region isn't supported` means the bare id reached Bedrock, which happens only with an uncatalogued spelling; `403 AccessDeniedException` means the policy is missing.
 
 #### OpenAI endpoint
 

@@ -116,6 +116,13 @@ public interface Claude {
     /// on the same Bedrock Mantle host an Opus model is `ANTHROPIC` while Nemotron is `OPENAI`.
     enum Wire { ANTHROPIC, OPENAI }
 
+    /// The Bedrock host a model is served from. `MANTLE` is `bedrock-mantle.<region>.api.aws`;
+    /// `RUNTIME` is `bedrock-runtime.<region>.amazonaws.com`, the only one that routes the
+    /// cross-Region inference profiles (`global.`, `us.`) through which Amazon Ergo-1.0 is offered.
+    ///
+    /// @see <a href="https://docs.aws.amazon.com/bedrock/latest/userguide/endpoints.html">Inference endpoints</a>
+    enum BedrockEndpoint { MANTLE, RUNTIME }
+
     /// The model catalog, declared newest release first: a partial name that matches several
     /// entries (`opus`) resolves to the first, so it always means the current generation.
     enum Models {
@@ -125,7 +132,8 @@ public interface Claude {
         CLAUDE_47_OPUS("claude-opus-4-7", Claude.fallbackModelName, 32_000, EnumSet.of(Capability.EFFORT, Capability.ADAPTIVE_THINKING, Capability.FORCED_TOOL_CHOICE), Wire.ANTHROPIC),
         CLAUDE_46_OPUS("claude-opus-4-6", Claude.fallbackModelName, 32_000, EnumSet.of(Capability.EFFORT, Capability.ADAPTIVE_THINKING, Capability.FORCED_TOOL_CHOICE), Wire.ANTHROPIC),
         CLAUDE_46_SONNET(Claude.fallbackModelName, Claude.fallbackModelName, 64_000, EnumSet.allOf(Capability.class), Wire.ANTHROPIC),
-        NVIDIA_NEMOTRON_SUPER_3_120B("nvidia.nemotron-super-3-120b", "nvidia.nemotron-super-3-120b", 32_000, EnumSet.of(Capability.TEMPERATURE, Capability.FORCED_TOOL_CHOICE), Wire.OPENAI);
+        NVIDIA_NEMOTRON_SUPER_3_120B("nvidia.nemotron-super-3-120b", "nvidia.nemotron-super-3-120b", 32_000, EnumSet.of(Capability.TEMPERATURE, Capability.FORCED_TOOL_CHOICE), Wire.OPENAI),
+        AMAZON_ERGO_1_0("amazon.ergo-1.0", "amazon.ergo-1.0", 32_000, EnumSet.of(Capability.EFFORT), Wire.OPENAI);
 
         private String modelName;
         private String fallbackModelName;
@@ -161,6 +169,21 @@ public interface Claude {
             return this.maxTokens;
         }
 
+        /// Amazon Ergo-1.0 is offered through cross-Region inference only, which `bedrock-mantle`
+        /// does not route; every other catalog model stays on `bedrock-mantle`.
+        public BedrockEndpoint bedrockEndpoint() {
+            return switch (this) {
+                case AMAZON_ERGO_1_0 -> BedrockEndpoint.RUNTIME;
+                default -> BedrockEndpoint.MANTLE;
+            };
+        }
+
+        /// Whether the model has to be addressed through a cross-Region inference profile:
+        /// Bedrock answers the bare `amazon.ergo-1.0` with `400 … in-region isn't supported`.
+        boolean crossRegionOnly() {
+            return bedrockEndpoint() == BedrockEndpoint.RUNTIME;
+        }
+
         boolean matches(String partialName) {
             return this.modelName
                     .toLowerCase()
@@ -171,13 +194,34 @@ public interface Claude {
             return this.modelName.equalsIgnoreCase(name);
         }
 
+        /// The cross-Region inference profile prefixes Bedrock puts in front of a model id:
+        /// `global.amazon.ergo-1.0`, `us.anthropic.claude-opus-5`.
+        ///
+        /// @see <a href="https://docs.aws.amazon.com/bedrock/latest/userguide/cross-region-inference.html">Cross-Region inference</a>
+        static final Set<String> inferenceProfiles = Set.of("global.", "us.", "eu.", "apac.", "jp.", "au.", "ca.", "us-gov.");
+
+        static boolean carriesInferenceProfile(String name) {
+            return inferenceProfiles.stream().anyMatch(prefix -> startsWithIgnoreCase(name, prefix));
+        }
+
+        static boolean startsWithIgnoreCase(String name, String prefix) {
+            return name.regionMatches(true, 0, prefix, 0, prefix.length());
+        }
+
         /// The Anthropic namespace Bedrock expects (`anthropic.claude-opus-5-5`) is the one
-        /// [Claude#modelName(Models)] adds itself, so a name carrying it still names the entry.
+        /// [Claude#modelName(Models)] adds itself, and the inference profile (`global.`, `us.`)
+        /// is the routing Bedrock puts in front of it, so a name carrying either still names
+        /// the entry.
         static String withoutNamespace(String name) {
+            var bare = inferenceProfiles.stream()
+                    .filter(prefix -> startsWithIgnoreCase(name, prefix))
+                    .findFirst()
+                    .map(prefix -> name.substring(prefix.length()))
+                    .orElse(name);
             var namespace = "anthropic.";
-            return name.regionMatches(true, 0, namespace, 0, namespace.length())
-                    ? name.substring(namespace.length())
-                    : name;
+            return startsWithIgnoreCase(bare, namespace)
+                    ? bare.substring(namespace.length())
+                    : bare;
         }
 
         public static Models fromSystemProperty() {
@@ -216,10 +260,22 @@ public interface Claude {
     }
 
     static URI endpoint() {
+        return endpoint(currentModel);
+    }
+
+    /// The Bedrock host comes from the model: `bedrock-runtime` for one offered through
+    /// cross-Region inference only, `bedrock-mantle` for the rest. The OpenAI-compatible route
+    /// sits under `/openai/v1` on `bedrock-runtime` and under `/v1` on `bedrock-mantle`.
+    static URI endpoint(Models model) {
         if (bedrock()) {
-            var path = currentModel.wire() == Wire.OPENAI ? "v1/chat/completions" : "anthropic/v1/messages";
-            return URI.create("https://bedrock-mantle.%s.api.aws/%s"
-                    .formatted(bedrockRegion().trim(), path));
+            var region = bedrockRegion().trim();
+            var openAI = model.wire() == Wire.OPENAI;
+            return switch (model.bedrockEndpoint()) {
+                case RUNTIME -> URI.create("https://bedrock-runtime.%s.amazonaws.com/%s"
+                        .formatted(region, openAI ? "openai/v1/chat/completions" : "anthropic/v1/messages"));
+                case MANTLE -> URI.create("https://bedrock-mantle.%s.api.aws/%s"
+                        .formatted(region, openAI ? "v1/chat/completions" : "anthropic/v1/messages"));
+            };
         }
         var scheme = ZCfg.string("claude.scheme", "https");
         var host = ZCfg.string("claude.host", "api.anthropic.com");
@@ -230,11 +286,19 @@ public interface Claude {
     }
 
     /// The name the model is sent under. A configured `claude.model` is sent as given, even when
-    /// it names nothing in the catalog, so an uncatalogued model stays reachable.
+    /// it names nothing in the catalog, so an uncatalogued model stays reachable. On Bedrock a
+    /// bare name gets the Anthropic namespace, and a model offered through cross-Region inference
+    /// only gets the global profile, unless the configured name already picks one (`us.`).
     static String modelName(Models model) {
         var name = ZCfg.string("claude.model", model.modelName());
-        if (bedrock() && !name.contains(".")) {
+        if (!bedrock()) {
+            return name;
+        }
+        if (!name.contains(".")) {
             return "anthropic." + name;
+        }
+        if (model.crossRegionOnly() && !Models.carriesInferenceProfile(name)) {
+            return "global." + name;
         }
         return name;
     }
@@ -260,8 +324,7 @@ public interface Claude {
     /// Anthropic Messages shape callers expect.
     static JSONObject invokeOpenAICompatible(String system, JSONArray messages, JSONArray tools, float temperature,
             ToolChoice toolChoice) {
-        var payload = OpenAI.translateRequest(system, messages, tools, temperature, modelName(currentModel),
-                currentModel.maxTokens(), toolChoice).toString();
+        var payload = openAIRequest(currentModel, messages, tools, temperature, system, toolChoice).toString();
         Log.request(payload);
         Log.llm(">> " + payload);
         var answer = invoke(payload);
@@ -319,6 +382,28 @@ public interface Claude {
             if (toolChoice == ToolChoice.required && model.supports(Capability.FORCED_TOOL_CHOICE)) {
                 payload.put("tool_choice", new JSONObject().put("type", "any"));
             }
+        }
+        return payload;
+    }
+
+    /// The Chat Completions body for a model on the OpenAI-compatible wire: translated by
+    /// `openai`, then trimmed to what the model accepts. Temperature stays only where the model
+    /// samples, the demanded tool call only where it is accepted, and a configured effort goes
+    /// out as `reasoning_effort` where the model reasons — Amazon Ergo-1.0 takes the same
+    /// `low` … `max` vocabulary as `claude.effort`.
+    static JSONObject openAIRequest(Models model, JSONArray messages, JSONArray tools, float temperature,
+            String system, ToolChoice toolChoice) {
+        var payload = OpenAI.translateRequest(system, messages, tools, temperature, modelName(model),
+                model.maxTokens(), toolChoice);
+        if (!model.supports(Capability.TEMPERATURE)) {
+            payload.remove("temperature");
+        }
+        if (!model.supports(Capability.FORCED_TOOL_CHOICE)) {
+            payload.remove("tool_choice");
+        }
+        var effort = effort();
+        if (model.supports(Capability.EFFORT) && !effort.isBlank()) {
+            payload.put("reasoning_effort", effort);
         }
         return payload;
     }
@@ -442,6 +527,10 @@ public interface Claude {
             if (usage != null && currentModel.wire() == Wire.OPENAI) {
                 event.inputTokens = usage.optInt("prompt_tokens");
                 event.outputTokens = usage.optInt("completion_tokens");
+                var promptDetails = usage.optJSONObject("prompt_tokens_details");
+                if (promptDetails != null) {
+                    event.cacheReadTokens = promptDetails.optInt("cached_tokens");
+                }
             } else if (usage != null) {
                 event.inputTokens = usage.optInt("input_tokens");
                 event.outputTokens = usage.optInt("output_tokens");
