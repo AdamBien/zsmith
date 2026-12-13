@@ -1,6 +1,6 @@
 # zsmith
 
-Zero-dependency AI agent harness with tool execution, SKILL.md and agentic loop support. The entire agent implementation is a single **296 KB** jar, with no external libraries, only the JDK 25. Optionally integrates with [LightMetal](#lightmetal-embedded-local-inference) for fully on-device GGUF inference on Apple Silicon: drop `lightmetal.jar` on the classpath and it is auto-selected, no code or config change required.
+Zero-dependency AI agent harness with tool execution, SKILL.md and agentic loop support. The entire agent implementation is a single **296 KB** jar, with no external libraries, only the JDK 25. Optionally integrates with [LightMetal](#lightmetal-embedded-local-inference) for fully on-device GGUF inference on Apple Silicon: drop `lightmetal.jar` on the classpath and it is auto-selected, no code or config change required. An agent can also serve itself over HTTP and bring its own browser UI: `withConsole(port)` adds a terminal-style [web console](#web-console), built with web components and shipped inside the same jar.
 
 ![zsmith](zsmith.png)
 
@@ -74,7 +74,7 @@ The agent asks for a math expression, evaluates it with the `calculator` tool, p
 
 The agent code is unchanged. See [LightMetal](#lightmetal-embedded-local-inference) for model configuration.
 
-Once this works, read on for the library API, tool profiles, and configuration.
+Once this works, read on for the library API, tool profiles, and configuration. To talk to an agent from a browser instead of the terminal, see the [web console](#web-console).
 
 ## Usage
 
@@ -808,7 +808,7 @@ Off by default: this writes whole conversations to disk. Records are browsable X
 
 ## Serving over HTTP
 
-`withHttpServer(port)` serves an agent to network clients. Each session gets its own agent clone with its own conversation memory; tools and configuration are shared:
+`withHttpServer(port)` serves an agent to network clients; `withConsole(port)` does the same and adds the [web console](#web-console) UI on the same port. Each session gets its own agent clone with its own conversation memory; tools and configuration are shared:
 
 ```java
 var assistant = new Agent("assistant", "You are a helpful assistant.")
@@ -835,7 +835,7 @@ curl -X POST -H "X-Session-Id: <id from the first answer>" -d "And divided by 3?
 
 The server listens on every network interface and has no sign-in. An agent served this way runs its tools for whoever can reach the port, so serve it on a trusted network only, and keep `tools.permissions` in mind: a tool on `confirm` blocks on the server's console, which the HTTP caller cannot see.
 
-[`examples/assistant`](examples/assistant) is a fully loaded served agent, [`examples/zschat`](examples/zschat) the terminal client for it (`/act`, `/session`, `/help`).
+[`examples/assistant`](examples/assistant) is a fully loaded served agent with the [web console](#web-console) switched on, [`examples/zschat`](examples/zschat) the terminal client for it (`/act`, `/session`, `/help`).
 
 ### Web Console
 
