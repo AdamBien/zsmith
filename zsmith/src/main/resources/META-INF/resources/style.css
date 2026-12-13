@@ -1,0 +1,180 @@
+*, *::before, *::after {
+    box-sizing: border-box;
+}
+
+body {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: "header" "console";
+    block-size: 100dvh;
+    margin: 0;
+    container-type: inline-size;
+    font-family: var(--font-mono);
+    font-size: clamp(0.85rem, 0.82rem + 0.2vw, 0.95rem);
+    line-height: 1.5;
+    color: var(--color-on-surface);
+    background-color: var(--color-surface);
+}
+
+:focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+body > header {
+    grid-area: header;
+    padding: var(--spacing-sm) var(--spacing-md);
+    background-color: var(--color-surface-raised);
+    border-block-end: 1px solid var(--color-border);
+}
+h1 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 650;
+}
+
+main {
+    grid-area: console;
+    min-block-size: 0;
+}
+
+b-console {
+    display: flex;
+    flex-direction: column;
+    block-size: 100%;
+}
+
+/* transcript */
+
+b-console-transcript {
+    flex: 1;
+    min-block-size: 0;
+    overflow-y: auto;
+    padding: var(--spacing-md);
+}
+b-console-transcript > ol {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-sm);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+b-console-transcript > ol > li {
+    display: grid;
+    grid-template-columns: 4.5rem minmax(0, 1fr);
+    gap: var(--spacing-sm);
+}
+.who {
+    color: var(--color-on-surface-muted);
+    user-select: none;
+}
+.who::after {
+    content: ">";
+    margin-inline-start: var(--spacing-xs);
+}
+.text {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+.agent .who {
+    color: var(--color-agent);
+}
+.agent .text {
+    white-space: normal;
+}
+.error .who, .error .text {
+    color: var(--color-danger);
+}
+.console .text {
+    color: var(--color-on-surface-muted);
+}
+b-console-transcript [role="status"] {
+    min-block-size: 1.5em;
+    margin: var(--spacing-sm) 0 0;
+    color: var(--color-on-surface-muted);
+}
+
+/* a rendered answer */
+
+.agent .text > :first-child {
+    margin-block-start: 0;
+}
+.agent .text > :last-child {
+    margin-block-end: 0;
+}
+.agent :is(h2, h3, h4, h5, h6) {
+    margin-block: var(--spacing-md) var(--spacing-xs);
+    font-size: 1em;
+    font-weight: 700;
+    line-height: 1.3;
+}
+.agent h2 {
+    font-size: 1.15em;
+}
+.agent :is(p, ul, ol, pre, blockquote) {
+    margin-block: var(--spacing-sm);
+}
+.agent :is(ul, ol) {
+    padding-inline-start: var(--spacing-lg);
+}
+.agent code {
+    padding-inline: var(--spacing-xs);
+    background-color: var(--color-surface-sunken);
+    border-radius: var(--rounded-sm);
+}
+.agent pre {
+    padding: var(--spacing-sm) var(--spacing-md);
+    overflow-x: auto;
+    background-color: var(--color-surface-sunken);
+    border: 1px solid var(--color-border);
+    border-radius: var(--rounded-sm);
+}
+.agent pre code {
+    padding: 0;
+    background: none;
+}
+.agent blockquote {
+    margin-inline: 0;
+    padding-inline-start: var(--spacing-md);
+    color: var(--color-on-surface-muted);
+    border-inline-start: 3px solid var(--color-border);
+}
+.agent a {
+    color: var(--color-primary);
+}
+
+/* prompt */
+
+b-console-prompt form {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-sm);
+    padding: var(--spacing-sm) var(--spacing-md);
+    background-color: var(--color-surface-raised);
+    border-block-start: 1px solid var(--color-border);
+}
+b-console-prompt label {
+    color: var(--color-on-surface-muted);
+}
+b-console-prompt label::after {
+    content: ">";
+    margin-inline-start: var(--spacing-xs);
+}
+b-console-prompt input {
+    flex: 1;
+    min-inline-size: 0;
+    padding: var(--spacing-xs) var(--spacing-sm);
+    font: inherit;
+    color: inherit;
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--rounded-sm);
+}
+
+@container (max-width: 30em) {
+    b-console-transcript > ol > li {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0;
+    }
+}

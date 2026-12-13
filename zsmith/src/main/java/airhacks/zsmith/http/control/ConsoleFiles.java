@@ -13,12 +13,13 @@ import com.sun.net.httpserver.HttpHandler;
 
 import airhacks.zsmith.logging.control.Log;
 
-/// Delivers the files of the console from the classpath. The console's folder is the
-/// root of the address space: the root address is its page, every other address a file
-/// beside it. Nothing outside that folder is reachable, and neither is its spec file.
+/// Delivers the files of the console from the classpath. The web application's folder —
+/// its page, its shared modules and the `console` component — is the root of the address
+/// space: the root address is the page, every other address a file beside it. Nothing
+/// outside that folder is reachable, and neither is a spec file.
 public record ConsoleFiles(ClassLoader loader, String folder) implements HttpHandler {
 
-    public static final String FOLDER = "META-INF/resources/console";
+    public static final String FOLDER = "META-INF/resources";
     static final String PAGE = "index.html";
     static final String SPEC = "package-info.md";
     static final String FALLBACK_TYPE = "application/octet-stream";
