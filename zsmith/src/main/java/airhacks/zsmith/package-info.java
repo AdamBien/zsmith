@@ -7,6 +7,13 @@
 /// - `transcripts`, `episodicmemory` and `improvements` may call `htmldb`: each keeps its records as pages of a store of its own. `htmldb` calls no other BC and knows none of its callers.
 /// - `llm` may call `fm`: it is one more provider a run can be configured for. `fm` may call `openai` for the wire format the two share; never the reverse.
 /// - `chunking` may call `llm`: it sends every chunk to whichever provider is configured; `llm` knows no chunking.
+/// - `memory` may call `htmldb`: it keeps each saved conversation in a store of its own. `memory` and `transcripts` do not call each other.
+/// - `decider` may call `tools`: it fulfils tools' published tool contract; never the reverse. `decider` may call `lightmetal`, which finds the decision provider on the classpath.
+/// - `llm` may ask `decider` whether a decider model is configured; `decider` never calls `llm`.
+///
+/// ## System invariants
+/// <!-- cross-cutting EARS `shall` statements no single BC owns; each carries a stable id Sn that >=1 test embeds -->
+/// - S1 — While a decider model is configured, the system shall run the reasoning loop on the configured model provider, also when the lightmetal chat provider is on the classpath. _(why: lightmetal loads a decider or a generator in one process, never both)_
 ///
 /// ## Decisions
 /// <!-- append-only confirmed choices with rejected alternatives; rationale, not contract — no test; supersede, never edit -->
@@ -14,6 +21,8 @@
 /// - D2 — `lsp` starts one language server per workspace from a configured launch command and speaks the protocol over the child's standard streams. _(why: any protocol-conforming server works with zero code, and the standard-stream transport needs no port; rejected: a per-language command map routing files to several servers, and connecting to an already running server over a socket)_
 /// - D3 — Delegation to a sub-agent is a control of `agent`, not a BC of its own. _(why: a sub-agent is an agent wrapped as a tool, so the dispatch cannot exist without `agent` and nothing but `agent` constructs it — a separate `subagent` package was the only control-level cycle between two BCs, had no boundary and no spec, while `skills` and `episodicmemory`, which the loop equips the same way, depend on nothing in `agent`; rejected: keeping `subagent` as a peer BC, and folding the dispatch into `tools`, which knows no agent)_
 /// - D4 — Splitting a text, processing it chunk by chunk and joining the results is its own BC, `chunking`, calling the model through `llm`. _(why: a small context is a constraint of any small model, not of `fm` alone, and the split/join rules carry no provider knowledge; rejected: extending `fm` with a chunked invocation, a BC that offers chunked processing to an agent as a tool)_
+/// - D5 — Decisions by a Strands Decider model are their own BC, `decider`. _(why: typed questions answered with a confidence are a responsibility of their own, with an outside caller and a tool; rejected: promoting the `lightmetal` package to a BC, which would also have to declare its chat invocation)_
+/// - D6 — While a decider model is configured, the configured model provider drives the reasoning loop. _(why: lightmetal loads one model per process, so its chat provider cannot serve beside the decider; rejected: a lightmetal generator and the decider in one process, and leaving the classpath auto-selection untouched)_
 ///
 /// ## Stack
 /// - java-cli-app · base package `airhacks.zsmith` · build with `zb.sh` in `zsmith/` · tests with zunit
