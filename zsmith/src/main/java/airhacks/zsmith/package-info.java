@@ -10,6 +10,7 @@
 /// - `memory` may call `htmldb`: it keeps each saved conversation in a store of its own. `memory` and `transcripts` do not call each other.
 /// - `decider` may call `tools`: it fulfils tools' published tool contract; never the reverse. `decider` may call `lightmetal`, which finds the decision provider on the classpath.
 /// - `llm` may ask `decider` whether a decider model is configured; `decider` never calls `llm`.
+/// - `agent` may call `http`: it serves its conversations through it; never the reverse. `http` delivers the files of `console` to the browser. `console` calls `http` through its chat and act operations only; the two share no code.
 ///
 /// ## System invariants
 /// <!-- cross-cutting EARS `shall` statements no single BC owns; each carries a stable id Sn that >=1 test embeds -->
@@ -23,7 +24,11 @@
 /// - D4 — Splitting a text, processing it chunk by chunk and joining the results is its own BC, `chunking`, calling the model through `llm`. _(why: a small context is a constraint of any small model, not of `fm` alone, and the split/join rules carry no provider knowledge; rejected: extending `fm` with a chunked invocation, a BC that offers chunked processing to an agent as a tool)_
 /// - D5 — Decisions by a Strands Decider model are their own BC, `decider`. _(why: typed questions answered with a confidence are a responsibility of their own, with an outside caller and a tool; rejected: promoting the `lightmetal` package to a BC, which would also have to declare its chat invocation)_
 /// - D6 — While a decider model is configured, the configured model provider drives the reasoning loop. _(why: lightmetal loads one model per process, so its chat provider cannot serve beside the decider; rejected: a lightmetal generator and the decider in one process, and leaving the classpath auto-selection untouched)_
+/// - D7 — The console is a web BC, `console`, that the served agent delivers itself. _(why: one address opens it, with no second process and no cross-origin setup; rejected: a separate static application, and a console without any change to the server)_
+/// - D8 — The sources of `console` live in the resources directory of the jar, under `META-INF/resources`. _(why: the sources are the shipped files, so the build bundles them and the server delivers them without a copy step; rejected: a second module at the repository root, and an example beside `examples/assistant`)_
+/// - D9 — `http` is a declared BC with a spec for its whole transport contract. _(why: the console depends on chat, act and the session id, so that contract has to be specified and tested; rejected: delivery as statements of `agent`, and an `http` spec that covers delivery alone)_
 ///
 /// ## Stack
 /// - java-cli-app · base package `airhacks.zsmith` · build with `zb.sh` in `zsmith/` · tests with zunit
+/// - web-components · app root `zsmith/src/main/resources/META-INF/resources` · one folder per web BC, its spec in `package-info.md`
 package airhacks.zsmith;

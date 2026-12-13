@@ -27,15 +27,18 @@ public record ChatHandler(ChatEngine engine, Sessions sessions) implements HttpH
             exchange.getResponseHeaders().add(Sessions.HEADER, sessionId);
             var lock = this.sessions.lockFor(sessionId);
             lock.lock();
+            String response;
             try {
-                var response = this.engine.chat(sessionId, body);
-                Exchanges.sendPlain(exchange, 200, response == null ? "" : response);
+                response = this.engine.chat(sessionId, body);
+            } catch (Exception e) {
+                // answered here: the exchange is closed before an outer catch would run
+                Log.error("chat handler error: " + e.getMessage(), e);
+                Exchanges.sendPlain(exchange, 500, e.getMessage() == null ? "Internal error" : e.getMessage());
+                return;
             } finally {
                 lock.unlock();
             }
-        } catch (Exception e) {
-            Log.error("chat handler error: " + e.getMessage(), e);
-            Exchanges.sendPlain(exchange, 500, e.getMessage() == null ? "Internal error" : e.getMessage());
+            Exchanges.sendPlain(exchange, 200, response == null ? "" : response);
         }
     }
 }

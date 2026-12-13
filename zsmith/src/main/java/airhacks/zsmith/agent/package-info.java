@@ -59,6 +59,7 @@
 /// ### R5: Serve sessions
 /// - R5.1 — When serving over HTTP, the BC shall give each session an isolated agent clone with its own conversation memory and shared tools and configuration.
 /// - R5.2 — When serving the AgentCore runtime contract, the BC shall give each runtime session an isolated agent clone with its own conversation memory and shared tools and configuration.
+/// - R5.3 — Where the script switches the console on, the BC shall serve the console together with chat over HTTP.
 ///
 /// ### R6: Manage conversation memory
 /// - R6.1 — When memory is cleared, the BC shall discard the conversation history.
