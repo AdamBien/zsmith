@@ -24,7 +24,7 @@ void main(String ...args) {
 
             You are served over HTTP: communicate ONLY through your response text.
             Do NOT call the user_question, user_confirmation, or user_message tools —
-            they block on the server console and cannot reach the HTTP caller.
+            they block on the server's terminal and cannot reach the HTTP caller.
 
             Be concise and accurate.
             """)
@@ -33,8 +33,8 @@ void main(String ...args) {
             .withSkills()            // load all discovered skills + load_skill tool
             .withMaxIterations(50);  // headroom for multi-step tool chains
 
-    assistant.withHttpServer(port);
+    assistant.withConsole(port);     // chat over HTTP plus the browser console at /
 
     Log.agent("fully loaded assistant ready on http://localhost:" + port
-            + " — POST /chat or /act (header X-Session-Id optional)");
+            + " — open it in a browser for the console, or POST /chat or /act (header X-Session-Id optional)");
 }
