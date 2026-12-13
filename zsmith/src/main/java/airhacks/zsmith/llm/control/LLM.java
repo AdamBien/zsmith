@@ -5,6 +5,7 @@ import airhacks.zsmith.json.JSONObject;
 
 import airhacks.zsmith.claude.control.Claude;
 import airhacks.zsmith.configuration.control.ZCfg;
+import airhacks.zsmith.decider.control.DeciderModel;
 import airhacks.zsmith.fm.boundary.Fm;
 import airhacks.zsmith.lightmetal.control.LightMetal;
 import airhacks.zsmith.llm.entity.LLMResponse;
@@ -49,20 +50,27 @@ public interface LLM {
         public abstract JSONObject invoke(String system, JSONArray messages, JSONArray tools, float temperature, ToolChoice toolChoice);
 
         public static Provider fromConfig() {
-            if (LightMetal.available()) {
-                var configured = ZCfg.string("llm.provider", null);
+            return select(LightMetal.available(), DeciderModel.configured().isPresent(),
+                    ZCfg.string("llm.provider", null));
+        }
+
+        /// lightmetal.jar on the classpath selects lightmetal chat whatever is configured —
+        /// unless a decider model is configured: lightmetal loads a decider or a generator,
+        /// never both, so the jar is then there for the decider and the configuration decides.
+        public static Provider select(boolean lightMetalChat, boolean deciderConfigured, String configured) {
+            if (lightMetalChat && !deciderConfigured) {
                 if (configured != null && !"lightmetal".equalsIgnoreCase(configured)) {
                     Log.agent("lightmetal.jar on classpath — overriding llm.provider=" + configured);
                 }
                 return LIGHTMETAL;
             }
-            var configured = ZCfg.string("llm.provider", "claude");
+            var provider = configured == null ? "claude" : configured;
             try {
-                return Provider.valueOf(configured.toUpperCase());
+                return Provider.valueOf(provider.toUpperCase());
             } catch (IllegalArgumentException e) {
                 throw new IllegalStateException(
                         "unknown llm.provider '%s' — expected one of %s"
-                                .formatted(configured, java.util.Arrays.toString(values())));
+                                .formatted(provider, java.util.Arrays.toString(values())));
             }
         }
     }

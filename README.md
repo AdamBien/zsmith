@@ -522,6 +522,29 @@ LightMetal natively understands Anthropic-shaped `tools` and emits `tool_use` co
 #!/usr/bin/java --class-path=zbo/zsmith.jar:lightmetal.jar --enable-native-access=ALL-UNNAMED --source 25
 ```
 
+##### Decisions with a Strands Decider
+
+The same jar also runs [Strands Decider](https://github.com/AdamBien/lightmetal#strands-decider) models in-process: typed questions about a text, answered in one pass with a probability or a confidence and no token generation. `Decider` reaches lightmetal's `lm.decision.boundary.LightMetalDecision` provider through the `Function<String, String>` SPI, again without compiling against lightmetal.
+
+```java
+var decider = Decider.configured();
+var decision = decider.decide("Help! My payouts have been failing for 3 days.",
+        Question.noul("urgent", "Does this convey urgency?"),
+        Question.choice("team", "Which team should handle this?",
+                Map.of("billing", "payments, payouts", "technical", "bugs, outages")),
+        Question.score("anger", "How frustrated is the writer?", "calm", "frustrated", "furious"));
+
+// or let the agent's model ask the questions
+agent.withTools(decider.tool());
+```
+
+```properties
+# optional, names the decider GGUF inside lightmetal's models directory
+lightmetal.decider.model=strands-decider-12B-gemma4-v2-2611-Q8_0.gguf
+```
+
+With `lightmetal.decider.model` set, `lightmetal.jar` no longer auto-selects lightmetal chat: the agent loop runs on `llm.provider` (Claude by default), because lightmetal loads a decider or a generator in one process, never both. Unset, lightmetal's own `model` setting names the decider and the auto-selection stays as described above. Invalid requests are rejected by lightmetal; `decide` fails with its message, and the `decide` tool answers it as text so the model can correct its questions.
+
 For benchmarking or remote inference you can also point the **Claude** client at LightMetal's HTTP server (`-serve` mode); its `/v1/messages` endpoint is byte-compatible with Anthropic's:
 
 ```properties
