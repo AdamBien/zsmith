@@ -196,6 +196,13 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
         return this;
     }
 
+    /// Serves chat over HTTP like [#withHttpServer(int)] and the browser console with it,
+    /// at the root of the same port.
+    public Agent withConsole(int port) {
+        AgentHttpServer.startWithConsole(sessionEngine(), port);
+        return this;
+    }
+
     public Agent withAgentCoreServer(int port) {
         AgentCoreServer.start(sessionEngine(), port);
         return this;

@@ -504,7 +504,7 @@ LM Studio (default port 1234), llama.cpp `--api`, and vLLM expose the same Chat 
 
 #### LightMetal (embedded local inference)
 
-[LightMetal](https://github.com/AdamBien/lightmetal) is a Java 25 GGUF runner that talks to Apple Silicon's Metal via the Foreign Function & Memory API. zsmith reaches it via the `UnaryOperator<String>` SPI (`lm.generation.boundary.LightMetalChat`), so the only compile-time dependency is `java.base`. Drop `lightmetal.jar` on the classpath at runtime and the provider is **auto-selected**, overruling `llm.provider` whatever it is set to. The classpath is the explicit signal; no extra config is needed. The GGUF is loaded once on the first call and reused for every subsequent turn.
+[LightMetal](https://github.com/AdamBien/lightmetal) is a Java 25 GGUF runner that talks to Apple Silicon's Metal via the Foreign Function & Memory API. zsmith reaches it via the `UnaryOperator<String>` SPI (`lm.generation.boundary.LightMetalChat`), so the only compile-time dependency is `java.base`. Drop `lightmetal.jar` on the classpath at runtime and the provider is **auto-selected**, overruling `llm.provider` whatever it is set to, unless a [decider model](#decisions-with-a-strands-decider) is configured. The classpath is the explicit signal; no extra config is needed. The GGUF is loaded once on the first call and reused for every subsequent turn.
 
 ```properties
 # optional, overrides lightmetal's own config
@@ -727,6 +727,8 @@ Open `calculator.jfr` in JDK Mission Control and filter the event browser by cat
 | `airhacks.zsmith.claude.APICall` | `zsmith / claude` | HTTP call to the Anthropic Messages API with token usage and attempt number |
 | `airhacks.zsmith.openai.APICall` | `zsmith / openai` | HTTP call to the OpenAI Chat Completions API with token usage |
 | `airhacks.zsmith.lightmetal.APICall` | `zsmith / lightmetal` | In-process GGUF generation call with token usage |
+| `airhacks.zsmith.fm.APICall` | `zsmith / fm` | HTTP call to the local server of the on-device Apple Foundation Model with token usage |
+| `airhacks.zsmith.decider.Decision` | `zsmith / decider` | In-process decision by a Strands Decider model with token usage and elapsed time |
 | `airhacks.zsmith.tools.Invocation` | `zsmith / tools` | Single tool execution with outcome, result size, and failure type |
 | `airhacks.zsmith.agent.Dispatch` | `zsmith / agent` | Delegation to a sub-agent |
 | `airhacks.zsmith.skills.Load` | `zsmith / skills` | Skill read from disk during `SkillStore` init |
@@ -803,6 +805,63 @@ transcripts.enabled=true
 ```
 
 Off by default: this writes whole conversations to disk. Records are browsable XHTML pages under `~/.zsmith/[agentName]/memory/transcripts/`, and readable in code through `TranscriptLog.forAgent(name).read(runId)`.
+
+## Serving over HTTP
+
+`withHttpServer(port)` serves an agent to network clients. Each session gets its own agent clone with its own conversation memory; tools and configuration are shared:
+
+```java
+var assistant = new Agent("assistant", "You are a helpful assistant.")
+        .withAllTools()
+        .withEpisodicMemory()
+        .withSkills();
+
+assistant.withHttpServer(8080);
+```
+
+| Call | Body | Answer |
+|------|------|--------|
+| `POST /chat` | the message, as plain text | the agent's answer as plain text; an empty message is refused with `400` |
+| `POST /act` | an optional seed, as plain text | the agent's answer; without a seed the conversation runs from `go` |
+
+```bash
+curl -i -X POST -d "What is 42 * 17?" http://localhost:8080/chat
+curl -X POST -H "X-Session-Id: <id from the first answer>" -d "And divided by 3?" http://localhost:8080/chat
+```
+
+- **Sessions.** A call without an `X-Session-Id` header starts a new session; every answer carries the header with the session it ran in. Send it back to continue the conversation.
+- **Ordering.** Calls of one session run one after the other; calls of different sessions run at the same time.
+- **Failures.** Anything but `POST` is answered with `405`, a failed conversation with `500` and the failure's message.
+
+The server listens on every network interface and has no sign-in. An agent served this way runs its tools for whoever can reach the port, so serve it on a trusted network only, and keep `tools.permissions` in mind: a tool on `confirm` blocks on the server's console, which the HTTP caller cannot see.
+
+[`examples/assistant`](examples/assistant) is a fully loaded served agent, [`examples/zschat`](examples/zschat) the terminal client for it (`/act`, `/session`, `/help`).
+
+### Web Console
+
+The jar ships a browser console for a served agent: one scrolling transcript and one prompt line, in the style of `zschat`. It is plain web standards (custom elements, ES modules, an import map), served by the agent itself from `META-INF/resources`, with no build step and no second process.
+
+- **Input.** Enter sends the prompt's text to `/chat`. `/act [seed]` triggers the agent, `/session` shows the session id, `/new` forgets the session and empties the transcript, `/help` lists the commands. Arrow Up and Arrow Down recall earlier inputs.
+- **Waiting.** While the agent works the console shows a busy line and accepts no second input. A failed call shows its status and text, an unreachable agent says so.
+- **Per tab.** Session id, transcript and input history are kept for the life of the browser tab and survive a reload; a new tab starts a new session.
+- **Answers.** Headings, paragraphs, bold, italic, inline code, fenced code blocks, lists, links and block quotes are rendered. Markup in an answer is shown as text and never run; a link opens in a new tab, and only for a web address.
+
+The console is off unless the script switches it on. `withConsole(port)` serves it together with chat, with the same per-session clones as `withHttpServer`:
+
+```java
+assistant.withConsole(8080);
+```
+
+Then open `http://localhost:8080/`. `/chat` and `/act` behave the same with and without the console.
+
+The console's browser tests are a [Playwright](https://playwright.dev) project in [`zsmith/tests`](zsmith/tests). They stub the agent and serve the files with any static server on port 3000 ([zws](https://github.com/AdamBien/zws) by default, override with `ZWS`), or run against a served agent via `BASE_URL`:
+
+```bash
+cd zsmith/tests
+npm install && npx playwright install
+npx playwright test
+BASE_URL=http://localhost:8080 npx playwright test
+```
 
 ## Benchmarks
 
@@ -1034,6 +1093,7 @@ var agent = new Agent("coordinator")
 | `RecallMemoryTool` | `recall_memory` | Recalls past memories, optionally filtered by type or limited to recent entries |
 | `LoadSkillTool` | `load_skill` | Loads a skill by name (added automatically with `withSkills()`) |
 | `ExecuteScriptTool` | `execute_script` | Executes a script and returns its output |
+| `Decider.tool()` | `decide` | Answers typed questions (`noul`, `choice`, `score`) about a text with a local [Strands Decider](#decisions-with-a-strands-decider) model; not part of the `Tools` enum, add it with `withTools(decider.tool())` |
 | `LaunchAppTool` | *(config-driven)* | Launches an external application with arguments (name, description, command from config or constructor) |
 
 ## Custom Tools
