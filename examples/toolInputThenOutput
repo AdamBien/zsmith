@@ -1,0 +1,40 @@
+#!/usr/bin/java --enable-native-access=ALL-UNNAMED --class-path=../zsmith/zbo/zsmith.jar:../zsmith/zbo/lightmetal.jar --source 25
+
+import airhacks.zsmith.agent.boundary.Agent;
+import airhacks.zsmith.tools.boundary.Tool;
+import airhacks.zsmith.tools.boundary.Tool.Prop;
+
+enum Field { text }
+
+void main() {
+    
+    var name = MethodHandles.lookup().lookupClass().getName() + "Agent";
+    
+    var inputTool = Tool.of("input_tool", """
+            provides the text to process
+            """,
+            _ -> text());
+
+    var outputTool = Tool.of("output_tool", """
+            prints the output
+            """,
+            Tool.schema(Prop.string(Field.text, "The text to print")),
+            input -> print(input.getString(Field.text.name()))
+            );
+    var toolInputThenOutput = new Agent(name, """
+    Read the text from the input_tool, make it sound like a pirate, than use output_tool to write it.
+    """).withTools(inputTool, outputTool);
+
+IO.println(toolInputThenOutput.act());
+}
+
+String text(){
+    return """
+            java is a great programming language, especially well suited for building agents.
+            """;
+}
+
+String print(String text){
+    IO.println("agents answer:" + text);
+    return "text printed";
+}

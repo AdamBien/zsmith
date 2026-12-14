@@ -13,6 +13,5 @@ You are a calculator assistant.
 4. Loop until the user types 'quit'.
 """)
 .withTools(Tools.USER_QUESTION, Tools.USER_MESSAGE, Tools.CALCULATOR);
-
 calculator.act();
 }
