@@ -31,7 +31,7 @@ jobs:
       # signing key imported, rather than before.
       - uses: actions/setup-java@v5
         with:
-          distribution: temurin
+          distribution: corretto
           java-version: '25'
           server-id: central
           server-username: MAVEN_USERNAME
