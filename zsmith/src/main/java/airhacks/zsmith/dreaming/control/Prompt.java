@@ -23,7 +23,7 @@ public interface Prompt {
               "merge": [{"sources": ["m1", "m3"], "statement": "the one statement replacing them"}],
               "supersede": [{"memory": "m2", "by_memory": "m5"}, {"memory": "m4", "by_run": "<run>"}],
               "add": [{"statement": "a fact", "type": "project|reference|feedback", "run": "<run>"}],
-              "gaps": [{"artifact": "prompt|skill|tool", "name": "<name of the skill or tool, or system>",
+              "gaps": [{"artifact": "prompt", "name": "<name of the skill or tool, or system>",
                         "observation": "what the instructions fail to say", "trigger": "the input that exposed it",
                         "suggestion": "optional rewrite", "runs": ["<run>", "<run>"]}]
             }
@@ -35,6 +35,8 @@ public interface Prompt {
             - add: only a durable fact a transcript shows and no memory states; name the run that shows it.
               Never add a fact about the user.
             - gaps: only a mistake the agent made in at least two runs because of its instructions; name those runs.
+              "artifact" is exactly one of the words prompt, skill or tool: the kind of instruction that is lacking,
+              never the subject of the mistake. Use prompt when unsure.
             - A memory appears in at most one merge or supersede. Use only the given ids and runs.
             - Leave every other memory alone. Omit a list that is empty. Answer {} when nothing changes.
             - Answer with the JSON object only.

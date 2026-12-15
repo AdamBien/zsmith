@@ -74,13 +74,15 @@ void main() throws IOException {
                 {"gaps": [{"artifact": "prompt", "observation": "does not say how to run the tests",
                            "trigger": "asked to run the tests", "suggestion": "name zunit", "runs": ["run-1", "run-2"]},
                           {"artifact": "tool", "name": "fetch_url", "observation": "seen once only",
-                           "trigger": "a redirect", "runs": ["run-2"]}]}"""), 20);
+                           "trigger": "a redirect", "runs": ["run-2"]},
+                          {"artifact": "build tool", "observation": "filed under no kind of instruction",
+                           "trigger": "asked to build", "runs": ["run-1", "run-2"]}]}"""), 20);
 
         var report = dreams.dreamAgentMemory(null);
 
         var observations = report.gapReports().stream().map(gap -> gap.observation()).toList();
         assert observations.equals(List.of("does not say how to run the tests"))
-                : "%s: expected the gap report for the mistake seen in 2 runs alone but got %s"
+                : "%s: expected the gap report for the mistake seen in 2 runs and filed under a known artifact alone but got %s"
                         .formatted(label(R7_1), observations);
         assert dreams.reviewDream().orElseThrow().gapReports().equals(report.gapReports())
                 : "%s: expected the gap report kept with the candidate store".formatted(label(R7_1));

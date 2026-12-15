@@ -21,6 +21,7 @@ import airhacks.zsmith.improvements.entity.ArtifactKind;
 import airhacks.zsmith.improvements.entity.Improvement;
 import airhacks.zsmith.json.JSONArray;
 import airhacks.zsmith.json.JSONObject;
+import airhacks.zsmith.logging.control.Log;
 
 /// Turns the changes a model proposes into a candidate. The model only names what to
 /// merge, supersede and add; every memory it does not name is carried over untouched, so
@@ -141,7 +142,9 @@ public record Reorganization(List<Episode> memories, Set<String> runs, Scope sco
                     gapReports.add(gapReport);
                 }
             } catch (IllegalArgumentException e) {
-                throw inapplicable("a gap report is incomplete: " + e.getMessage());
+                // a misfiled gap report says nothing about how the model read the memories,
+                // so it is left out and the memory changes stand
+                Log.warning("gap report left out: " + e.getMessage());
             }
         }
         return gapReports;
