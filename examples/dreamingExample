@@ -1,0 +1,115 @@
+#!/usr/bin/java --enable-native-access=ALL-UNNAMED --class-path=../zsmith/zbo/zsmith.jar:../zsmith/zbo/lightmetal.jar --source 25
+
+import airhacks.zsmith.agent.boundary.Agent;
+import airhacks.zsmith.dreaming.boundary.Dreams;
+import airhacks.zsmith.dreaming.entity.DreamReport;
+import airhacks.zsmith.dreaming.entity.MemoryChange;
+import airhacks.zsmith.episodicmemory.boundary.EpisodicMemoryStore;
+import airhacks.zsmith.episodicmemory.entity.Episode;
+import airhacks.zsmith.episodicmemory.entity.MemoryType;
+import airhacks.zsmith.transcripts.boundary.TranscriptLog;
+import airhacks.zsmith.transcripts.entity.Transcript;
+
+/// Dreaming reorganizes what an agent learned between its sessions: one model turn reads
+/// the agent's memories and unread transcripts and proposes a candidate store — reworded
+/// copies merged, outdated memories left out, facts only a transcript shows added, and a
+/// gap report for a mistake repeated across runs. Nothing changes what the agent remembers
+/// until the candidate is adopted; a discarded dream leaves no trace.
+///
+/// The first run seeds the memories and transcripts a few sessions would have left behind.
+/// Run it again after adopting: the dream finds nothing left to change.
+///
+/// Usage: ./dreaming [steering instructions], e.g. ./dreaming focus on the build conventions
+static final String AGENT = "dreaming-example";
+
+void main(String... args) {
+
+    // loading Agent loads the zsmith configuration (~/.zsmith) every store below resolves against
+    IO.println("dreaming with zsmith " + Agent.version);
+
+    if (TranscriptLog.forAgent(AGENT).runIds().isEmpty()) {
+        leaveSessionsBehind();
+    }
+    printMemories("memories before the dream");
+
+    var dreams = Dreams.ofAgent(AGENT);
+    DreamReport report;
+    try {
+        report = dreams.dreamAgentMemory(String.join(" ", args));
+    } catch (IllegalStateException e) {
+        // a failed dream changes neither the memories nor an earlier waiting candidate
+        IO.println(e.getMessage());
+        return;
+    }
+    if (!report.hasCandidate()) {
+        IO.println("no candidate: " + report.outcome());
+        return;
+    }
+
+    printReport(report);
+    IO.println("\nbrowse the candidate: " + dreams.candidateRoot());
+
+    if (IO.readln("adopt the dream? (y/n) ").strip().equalsIgnoreCase("y")) {
+        // replaced memories are kept as a dated backup, gap reports reach the improvements
+        // backlog, and the transcripts are marked as read
+        dreams.adoptDream();
+        printMemories("memories after the adoption");
+    } else {
+        // the transcripts stay unread, so the next dream finds the same insights again
+        dreams.discardDream();
+        IO.println("discarded, the memories are unchanged");
+    }
+}
+
+void printReport(DreamReport report) {
+    IO.println("\n-- the dream read %d transcripts and proposes".formatted(report.runs().size()));
+    for (var change : report.changes()) {
+        IO.println("%s [%s] %s".formatted(change.kind(), change.type(), change.statement()));
+        IO.println(switch (change.kind()) {
+            case merged -> "    from: " + String.join(" | ", change.sources());
+            case superseded -> "    by: " + change.supersededBy();
+            case added -> "    shown by run: " + change.run();
+        });
+    }
+    report.gapReports().forEach(gap -> IO.println("gap report: " + gap.headline()));
+}
+
+void printMemories(String title) {
+    IO.println("\n-- " + title);
+    EpisodicMemoryStore.forAgent(AGENT).allEpisodes().stream()
+            .filter(memory -> !memory.hasType(MemoryType.user))
+            .forEach(memory -> IO.println("[%s] %s".formatted(memory.type(), memory.content())));
+}
+
+/// Stands in for earlier sessions: an agent created `withEpisodicMemory()` stores such
+/// memories with `store_memory`, and `transcripts.enabled=true` records such conversations.
+void leaveSessionsBehind() {
+    var memories = EpisodicMemoryStore.forAgent(AGENT);
+    // the same fact, reworded in a later session
+    memories.store(new Episode("Keep answers short.", daysAgo(9), MemoryType.feedback));
+    memories.store(new Episode("The user wants concise answers without a preamble.", daysAgo(4), MemoryType.feedback));
+    // a decision a later session replaced
+    memories.store(new Episode("The project is built with Maven.", daysAgo(9), MemoryType.project));
+    memories.store(new Episode("The project is built with zb, Maven was removed.", daysAgo(3), MemoryType.project));
+    // nothing to reorganize: carried over unchanged
+    memories.store(new Episode("Release checklist: https://example.com/release", daysAgo(6), MemoryType.reference));
+
+    // the same mistake in two runs, and a fact no memory states
+    var transcripts = TranscriptLog.forAgent(AGENT);
+    transcripts.save(new Transcript("run-1", AGENT, "end_turn", 2, """
+            user: how do I run the tests?
+            assistant: Run `mvn test`.
+            user: wrong, there is no pom.xml. Tests are single-file programs, zb runs them with zunit after every build.
+            assistant: Understood: `zb.sh` builds and runs the tests.
+            """, daysAgo(2)));
+    transcripts.save(new Transcript("run-2", AGENT, "end_turn", 2, """
+            user: the build is red, how do I run a single test?
+            assistant: Run `mvn -Dtest=AgentTest test`.
+            user: again: no Maven here. A single test is started with `java -ea AgentTest.java`.
+            assistant: Sorry. `java -ea AgentTest.java` starts the single test.
+            """, daysAgo(1)));
+}
+
+String daysAgo(int days) {
+    return Instant.now().minus(Duration.ofDays(days)).toString();
+}

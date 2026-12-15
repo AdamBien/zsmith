@@ -1,0 +1,117 @@
+#!/usr/bin/java --enable-native-access=ALL-UNNAMED -Dtranscripts.enabled=true --class-path=../zsmith/zbo/zsmith.jar:./zsmith/zbo/lightmetal.jar --source 25
+
+import airhacks.zsmith.agent.boundary.Agent;
+import airhacks.zsmith.dreaming.boundary.Dreams;
+import airhacks.zsmith.dreaming.entity.DreamReport;
+import airhacks.zsmith.episodicmemory.boundary.EpisodicMemoryStore;
+import airhacks.zsmith.episodicmemory.entity.MemoryType;
+
+/// An agent that remembers across sessions, and the dream that tidies up what it remembered.
+///
+/// Without arguments this is a chat session: the agent stores what is worth keeping with
+/// `store_memory`, and `-Dtranscripts.enabled=true` in the first line records each conversation.
+/// With `dream` nothing is asked of the agent: one model turn reads its memories and the
+/// transcripts no dream has read yet and proposes a candidate store to adopt or discard.
+///
+/// A dream needs something to reorganize, so run a few sessions first:
+/// tell the agent a fact in one session and reword it in the next ("keep answers short",
+/// later "no preamble, please"), change your mind ("we build with Maven", later "Maven is
+/// gone, we use zb"), and correct the same mistake in two sessions.
+/// A dream over a single short session usually reports that nothing changes.
+///
+/// Usage: ./dreamingAgent                         chat, an empty line ends the session
+///        ./dreamingAgent dream [steering]        e.g. ./dreamingAgent dream focus on the build
+static final String AGENT = "dreaming-agent";
+
+void main(String... args) {
+    // loading Agent loads the zsmith configuration (~/.zsmith) every store below resolves against
+    IO.println("%s with zsmith %s".formatted(AGENT, Agent.version));
+
+    if (args.length > 0 && args[0].equals("dream")) {
+        dream(String.join(" ", List.of(args).subList(1, args.length)));
+    } else {
+        chat();
+    }
+}
+
+void chat() {
+    var agent = new Agent(AGENT, """
+            You are a helpful assistant of a software developer. Be concise.
+
+            You keep nothing in mind between sessions except your memory.
+            Use store_memory whenever the user states something that will still matter in a later
+            session: a preference or a correction (feedback), a decision or a fact about the
+            project (project), a resource worth finding again (reference), something about the
+            user (user). Store one fact per memory, as a full sentence.
+            Use recall_memory before you answer a question about the project.
+            """)
+            .withEpisodicMemory();   // store_memory / recall_memory / search_memory
+
+    printMemories("what the agent remembers from earlier sessions");
+    while (true) {
+        var message = IO.readln("\n> ");
+        if (message == null || message.isBlank()) {
+            break;
+        }
+        IO.println(agent.chat(message));
+    }
+    IO.println("session ended, dream with: ./dreamingAgent dream");
+}
+
+void dream(String steering) {
+    printMemories("memories before the dream");
+
+    var dreams = Dreams.ofAgent(AGENT);
+    DreamReport report;
+    try {
+        report = dreams.dreamAgentMemory(steering);
+    } catch (IllegalStateException e) {
+        // a failed dream changes neither the memories nor an earlier waiting candidate
+        IO.println(e.getMessage());
+        return;
+    }
+    if (!report.hasCandidate()) {
+        // nothing to read, or nothing to merge, supersede, add or report
+        IO.println("no candidate: " + report.outcome());
+        return;
+    }
+
+    printReport(report);
+    IO.println("\nbrowse the candidate: " + dreams.candidateRoot());
+
+    if (IO.readln("adopt the dream? (y/n) ").strip().equalsIgnoreCase("y")) {
+        // the next session starts from the adopted memories; the replaced ones are kept as a
+        // dated backup, gap reports reach the improvements backlog, the transcripts are marked as read
+        dreams.adoptDream();
+        printMemories("memories after the adoption");
+    } else {
+        // the transcripts stay unread, so the next dream finds the same insights again
+        dreams.discardDream();
+        IO.println("discarded, the memories are unchanged");
+    }
+}
+
+void printReport(DreamReport report) {
+    IO.println("\n-- the dream read %d transcripts and proposes".formatted(report.runs().size()));
+    for (var change : report.changes()) {
+        IO.println("%s [%s] %s".formatted(change.kind(), change.type(), change.statement()));
+        IO.println(switch (change.kind()) {
+            case merged -> "    from: " + String.join(" | ", change.sources());
+            case superseded -> "    by: " + change.supersededBy();
+            case added -> "    shown by run: " + change.run();
+        });
+    }
+    report.gapReports().forEach(gap -> IO.println("gap report: " + gap.headline()));
+}
+
+/// Memories about the user are shared by all agents and are no part of this agent's dream.
+void printMemories(String title) {
+    IO.println("\n-- " + title);
+    var memories = EpisodicMemoryStore.forAgent(AGENT).allEpisodes().stream()
+            .filter(memory -> !memory.hasType(MemoryType.user))
+            .toList();
+    if (memories.isEmpty()) {
+        IO.println("(nothing yet)");
+    }
+    memories.forEach(memory -> IO.println("[%s] %s".formatted(memory.type(), memory.content())));
+}
