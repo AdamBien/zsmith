@@ -11,6 +11,7 @@
 /// - `decider` may call `tools`: it fulfils tools' published tool contract; never the reverse. `decider` may call `lightmetal`, which finds the decision provider on the classpath.
 /// - `llm` may ask `decider` whether a decider model is configured; `decider` never calls `llm`.
 /// - `agent` may call `http`: it serves its conversations through it; never the reverse. `http` delivers the files of `console` to the browser. `console` calls `http` through its chat and act operations only; the two share no code.
+/// - `dreaming` may call `episodicmemory`, `transcripts`, `improvements`, `llm` and `htmldb`: it reads memories and transcripts, asks the model to reorganize them, reports gaps on adoption, and keeps its dream report and its marks of read transcripts as pages. None of them calls `dreaming`.
 ///
 /// ## System invariants
 /// <!-- cross-cutting EARS `shall` statements no single BC owns; each carries a stable id Sn that >=1 test embeds -->
