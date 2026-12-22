@@ -1,7 +1,6 @@
 package airhacks.zsmith.tools.control;
 
 import airhacks.zsmith.tools.boundary.Tool;
-import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpClient.Redirect;
@@ -13,6 +12,7 @@ import java.time.Duration;
 import airhacks.zsmith.json.JSONObject;
 
 import airhacks.zsmith.configuration.control.HttpTimeouts;
+import airhacks.zsmith.configuration.control.ZCfg;
 import airhacks.zsmith.Concern;
 import static airhacks.zsmith.Concern.Kind.EXTERNAL_SYSTEM;
 
@@ -25,7 +25,12 @@ public interface FetchUrlTool {
     /// result string, not thrown, so the model can react to them.
     Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(10);
     Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(15);
+    /// A fetched body stays in the conversation and is sent again with every later turn, so the
+    /// reportable length is what a fetch costs. `fetch.body.limit` lowers it for an agent that
+    /// reads facts off the top of a page; `limit` sets it for a single call. Neither exceeds
+    /// MAX_BODY_LENGTH.
     int MAX_BODY_LENGTH = 20_000;
+    String BODY_LIMIT_KEY = "fetch.body.limit";
     String USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
     static Duration connectTimeout() {
@@ -62,13 +67,22 @@ public interface FetchUrlTool {
         }
     }
 
-    enum Field { url }
+    enum Field { url, limit }
+
+    static int bodyLimit(JSONObject input) {
+        var requested = input.has(Field.limit.name())
+                ? input.optInt(Field.limit.name(), MAX_BODY_LENGTH)
+                : ZCfg.integer(BODY_LIMIT_KEY, MAX_BODY_LENGTH);
+        return Math.clamp(requested, 1, MAX_BODY_LENGTH);
+    }
 
     static Tool create() {
         return Tool.of(
                 "fetch_url",
-                "Fetches the content of a URL using a browser User-Agent and returns status, content type, and up to 20000 chars of the body. Use this to retrieve page or API content; use check_link only for lightweight reachability verification.",
-                Tool.schema(Tool.Prop.string(Field.url, "The URL to fetch")),
+                "Fetches the content of a URL using a browser User-Agent and returns status, content type, and up to 20000 chars of the body. Use this to retrieve page or API content; use check_link only for lightweight reachability verification. The body stays in the conversation: pass limit when the start of the body answers the question.",
+                Tool.schema(
+                        Tool.Prop.string(Field.url, "The URL to fetch"),
+                        Tool.Prop.integer(Field.limit, "The most chars of the body to return, at most 20000").optional()),
                 FetchUrlTool::run,
                 true);
     }
@@ -107,23 +121,22 @@ public interface FetchUrlTool {
                     .orElse("unknown");
             var finalUri = response.uri();
             var body = response.body();
-            var truncated = body.length() > MAX_BODY_LENGTH;
-            var bodyOut = truncated ? body.substring(0, MAX_BODY_LENGTH) : body;
+            var limit = bodyLimit(input);
+            var truncated = body.length() > limit;
+            var bodyOut = truncated ? body.substring(0, limit) : body;
 
             return "Status: %d\nFinal-URL: %s\nContent-Type: %s\nBody-Length: %d%s\nBody:\n%s"
                     .formatted(statusCode, finalUri, contentType, body.length(),
-                            truncated ? " (truncated to " + MAX_BODY_LENGTH + ")" : "",
+                            truncated ? " (truncated to " + limit + ")" : "",
                             bodyOut);
 
         } catch (HttpTimeoutException e) {
             return "Error: Connection timed out";
-        } catch (IOException e) {
-            return "Error: " + e.getMessage();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return "Error: " + e.getMessage();
+            return Unreachable.describe(e, uri);
         } catch (Exception e) {
-            return "Error: " + e.getMessage();
+            return Unreachable.describe(e, uri);
         }
     }
 }

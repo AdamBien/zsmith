@@ -122,10 +122,13 @@
 /// - R12.1 — When a URL is supplied, the BC shall return its status, content type and body.
 /// - R12.2 — The BC shall truncate a body exceeding the reportable length.
 /// - R12.3 — If the URL is unreachable, then the BC shall report the failure rather than fail.
+/// - R12.4 — Where a call or the configuration (`fetch.body.limit`) names a shorter reportable length, the BC shall truncate to it, the call's length taking precedence. _(why: a fetched body is sent again with every later turn of the conversation)_
+/// - R12.5 — If the host of the URL does not resolve, then the BC shall name the host as not found. _(why: the JDK reports it without a message, and an absent page has to be told from a transient failure)_
 ///
 /// ### R13: Check a link
 /// - R13.1 — When a URL is supplied, the BC shall report its status code, its final URL after redirects and its content type.
 /// - R13.2 — If the URL is unreachable, then the BC shall report it as unreachable.
+/// - R13.3 — If the host of the URL does not resolve, then the BC shall name the host as not found.
 ///
 /// ### R14: Exchange text with the clipboard
 /// - R14.1 — The BC shall return the system clipboard's current text.

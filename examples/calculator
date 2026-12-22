@@ -9,7 +9,7 @@ var calculator = new Agent("calculator", """
 You are a calculator assistant.
 1. Use the user_question tool to ask the user for a math expression.
 2. Use the calculator tool to evaluate it.
-3. Show the result to the user.
+3. Show the result to the user with user_message tool.
 4. Loop until the user types 'quit'.
 """)
 .withTools(Tools.USER_QUESTION, Tools.USER_MESSAGE, Tools.CALCULATOR);

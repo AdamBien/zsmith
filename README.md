@@ -284,6 +284,13 @@ Three independent families, all ISO-8601 durations (`PT10S`, `PT5M`, or whatever
 
 Tool timeouts are shorter than LLM timeouts on purpose: a slow page should fail its tool call and let the agent continue, not stall the turn.
 
+`fetch_url` returns up to 20000 chars of a body, and a body stays in the conversation for every later turn. An agent that reads facts off the top of a page, or probes many of them, lowers the default; a single call still asks for more through its `limit` input:
+
+```properties
+# chars of a fetched body reported by default, at most 20000
+fetch.body.limit=4000
+```
+
 ### Prompt Caching
 
 **On by default.** The system prompt, tool definitions, and conversation prefix are marked with `cache_control`, so repeated turns re-send the same prefix at the cached rate, visible in the `cache_read` counts on the progress bar and in `RunReport`:
@@ -1085,7 +1092,7 @@ var agent = new Agent("coordinator")
 | `ReadAnyFileTool` | `read_any_file` | Reads a file from any location on the filesystem (**not sandboxed**) |
 | `WriteAnyFileTool` | `write_any_file` | Writes a file at any absolute path, overwriting or appending (**not sandboxed**) |
 | `LinkCheckerTool` | `check_link` | Verifies a URL is reachable; returns status code, final URL after redirects, and content type |
-| `FetchUrlTool` | `fetch_url` | Fetches a URL with a browser User-Agent and returns status, content type, and up to 20000 chars of the body |
+| `FetchUrlTool` | `fetch_url` | Fetches a URL with a browser User-Agent and returns status, content type, and up to 20000 chars of the body. The optional `limit` input shortens the body for one call, `fetch.body.limit` for every call of an agent; a fetched body is re-sent with every later turn |
 | `UserConfirmationTool` | `user_confirmation` | Asks the user a yes/no question and returns the answer |
 | `UserQuestionTool` | `user_question` | Asks the user a question and returns the typed answer |
 | `UserMessageTool` | `user_message` | Presents a message to the user |

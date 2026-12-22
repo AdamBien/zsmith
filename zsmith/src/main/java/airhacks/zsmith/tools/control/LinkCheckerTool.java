@@ -98,13 +98,11 @@ public interface LinkCheckerTool {
             return format(response);
         } catch (HttpTimeoutException e) {
             return "Error: Connection timed out";
-        } catch (IOException e) {
-            return "Error: " + e.getMessage();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return "Error: " + e.getMessage();
+            return Unreachable.describe(e, uri);
         } catch (Exception e) {
-            return "Error: " + e.getMessage();
+            return Unreachable.describe(e, uri);
         }
     }
 
