@@ -38,6 +38,10 @@
 /// - R2.15 — When a conversation opens, the BC shall demand a tool call on the first turn and leave every later turn to the model, unless configuration switches the demand off. _(why: a first move written as prose instead of a tool call ends the session in a way that reads as a crash, and a demand on every turn removes the loop's only exit)_
 /// - R2.16 — While a conversation is continued, the BC shall leave the first turn of the next message to the model. _(why: the tool choice is part of what the prompt cache is keyed on, so a demand for one turn re-writes every earlier message at write price)_
 /// - R2.17 — While the improvement report is the only registered tool, the BC shall leave the first turn to the model. _(why: a demand that only a side channel can meet is met by reporting an improvement nobody noticed, and the answer costs a second turn)_
+/// - R2.18 — When a conversation loop begins, the BC shall emit an observable harness event with the run identifier, the framework version, the model provider, the model settings, the iteration limit, and one hash each of the instructions, the tool definitions and the loadable skills. _(why: a run that does not say what it ran on cannot be held against a run before or after a change; before the first turn, because a run that dies in it has to say so too)_
+/// - R2.19 — The BC shall give two runs the same harness identifier exactly when all parts of the harness event other than the run are equal, and shall leave recalled memories out of the instructions it compares. _(why: an agent that stores a memory in every session would otherwise never run on the same harness twice)_
+/// - R2.20 — Where transcript storage is enabled, the BC shall store the text behind the hashes once per harness identifier and name that identifier on the run's transcript. _(why: a hash says that the instructions changed, only the text says how)_
+/// - R2.21 — If the harness cannot be determined or stored, then the BC shall report the failure and continue the run. _(why: auditing must never take down the run it audits)_
 ///
 /// ### R3: Execute tools
 /// - R3.1 — If a requested tool is not registered, then the BC shall answer the request with an error result.
@@ -79,9 +83,12 @@
 /// ## Entities
 /// - AgentDefaults — configurable fallbacks for name, system prompt, iteration limit, temperature
 /// - AgentTurnEvent — observable record of one loop iteration, carrying the run it belongs to
+/// - Harness — everything around the model that decides how a run plays out, identified by its content
+/// - HarnessEvent — observable record of the harness one run ran on, as hashes
 /// - SubAgentDispatchEvent — observable record of one delegation to a child agent, carrying the delegating run and its depth
 ///
 /// ## Out of scope
+/// - changes in what a tool does behind an unchanged name, description and schema, and tool permissions — the harness identifier covers neither
 /// - LLM transport and API protocol (`llm`)
 /// - tool implementations, schemas, and permission storage (`tools`, `configuration`)
 /// - skill discovery and parsing (`skills`)

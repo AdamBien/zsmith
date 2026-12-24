@@ -7,8 +7,11 @@ import java.util.TreeMap;
 
 /// What one chat loop actually said and did, stored under the same `runId` its JFR events
 /// carry. The events answer which run is worth looking at; this answers what happened in it.
+///
+/// `harness` is the key of the harness the run ran on, blank where none is known — a transcript
+/// written before harnesses were recorded has none.
 public record Transcript(String runId, String agent, String outcome, int turns, String conversation,
-        String timestamp) {
+        String timestamp, String harness) {
 
     static final String RUN_ID = "runId";
     static final String AGENT = "agent";
@@ -16,6 +19,7 @@ public record Transcript(String runId, String agent, String outcome, int turns, 
     static final String TURNS = "turns";
     static final String CONVERSATION = "conversation";
     static final String TIMESTAMP = "timestamp";
+    static final String HARNESS = "harness";
 
     public Transcript {
         if (runId == null || runId.isBlank()) {
@@ -27,10 +31,23 @@ public record Transcript(String runId, String agent, String outcome, int turns, 
         if (timestamp == null) {
             timestamp = Instant.now().toString();
         }
+        if (harness == null) {
+            harness = "";
+        }
+    }
+
+    public Transcript(String runId, String agent, String outcome, int turns, String conversation,
+            String timestamp) {
+        this(runId, agent, outcome, turns, conversation, timestamp, "");
     }
 
     public static Transcript of(String runId, String agent, String outcome, int turns, String conversation) {
         return new Transcript(runId, agent, outcome, turns, conversation, null);
+    }
+
+    public Transcript ranOn(String harness) {
+        return new Transcript(this.runId, this.agent, this.outcome, this.turns, this.conversation,
+                this.timestamp, harness);
     }
 
     public SortedMap<String, String> toFields() {
@@ -41,12 +58,16 @@ public record Transcript(String runId, String agent, String outcome, int turns, 
         fields.put(TURNS, String.valueOf(this.turns));
         fields.put(CONVERSATION, this.conversation);
         fields.put(TIMESTAMP, this.timestamp);
+        if (!this.harness.isBlank()) {
+            fields.put(HARNESS, this.harness);
+        }
         return fields;
     }
 
     public static Transcript fromFields(Map<String, String> fields) {
         return new Transcript(fields.get(RUN_ID), fields.get(AGENT), fields.get(OUTCOME),
-                turnsOf(fields.get(TURNS)), fields.get(CONVERSATION), fields.get(TIMESTAMP));
+                turnsOf(fields.get(TURNS)), fields.get(CONVERSATION), fields.get(TIMESTAMP),
+                fields.get(HARNESS));
     }
 
     static int turnsOf(String turns) {

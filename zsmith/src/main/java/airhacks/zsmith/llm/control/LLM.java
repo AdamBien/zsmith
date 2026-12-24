@@ -7,6 +7,7 @@ import airhacks.zsmith.claude.control.Claude;
 import airhacks.zsmith.configuration.control.ZCfg;
 import airhacks.zsmith.decider.control.DeciderModel;
 import airhacks.zsmith.fm.boundary.Fm;
+import airhacks.zsmith.fm.control.ChatCompletions;
 import airhacks.zsmith.lightmetal.control.LightMetal;
 import airhacks.zsmith.llm.entity.LLMResponse;
 import airhacks.zsmith.llm.entity.ToolChoice;
@@ -21,11 +22,21 @@ public interface LLM {
             public JSONObject invoke(String system, JSONArray messages, JSONArray tools, float temperature, ToolChoice toolChoice) {
                 return Claude.invoke(system, messages, tools, temperature, toolChoice);
             }
+
+            @Override
+            JSONObject emptyRequest(float temperature) {
+                return Claude.requestWithoutConversation(temperature);
+            }
         },
         BEDROCK {
             @Override
             public JSONObject invoke(String system, JSONArray messages, JSONArray tools, float temperature, ToolChoice toolChoice) {
                 return Claude.invoke(system, messages, tools, temperature, toolChoice);
+            }
+
+            @Override
+            JSONObject emptyRequest(float temperature) {
+                return Claude.requestWithoutConversation(temperature);
             }
         },
         OPENAI {
@@ -33,11 +44,21 @@ public interface LLM {
             public JSONObject invoke(String system, JSONArray messages, JSONArray tools, float temperature, ToolChoice toolChoice) {
                 return OpenAI.invoke(system, messages, tools, temperature, toolChoice);
             }
+
+            @Override
+            JSONObject emptyRequest(float temperature) {
+                return OpenAI.translateRequest("", new JSONArray(), null, temperature);
+            }
         },
         LIGHTMETAL {
             @Override
             public JSONObject invoke(String system, JSONArray messages, JSONArray tools, float temperature, ToolChoice toolChoice) {
                 return LightMetal.invoke(system, messages, tools, temperature, toolChoice);
+            }
+
+            @Override
+            JSONObject emptyRequest(float temperature) {
+                return LightMetal.anthropicPayload("", new JSONArray(), null, temperature);
             }
         },
         FM {
@@ -45,9 +66,17 @@ public interface LLM {
             public JSONObject invoke(String system, JSONArray messages, JSONArray tools, float temperature, ToolChoice toolChoice) {
                 return Fm.configured().invokeModel(system, messages, tools, temperature, toolChoice);
             }
+
+            @Override
+            JSONObject emptyRequest(float temperature) {
+                return ChatCompletions.request("", new JSONArray(), null, temperature);
+            }
         };
 
         public abstract JSONObject invoke(String system, JSONArray messages, JSONArray tools, float temperature, ToolChoice toolChoice);
+
+        /// The request this provider would send with nothing to say, which leaves its settings.
+        abstract JSONObject emptyRequest(float temperature);
 
         public static Provider fromConfig() {
             return select(LightMetal.available(), DeciderModel.configured().isPresent(),
@@ -80,6 +109,19 @@ public interface LLM {
         var response = Provider.fromConfig().invoke(system, messages, tools, temperature, toolChoice);
         ServedModel.capture(response);
         return LLMResponse.fromJSON(response);
+    }
+
+    /// The model settings a request goes out with. Read off the request itself rather than off
+    /// the configuration, because a model that rejects a setting is never sent it.
+    static JSONObject parameters(float temperature) {
+        var parameters = Provider.fromConfig().emptyRequest(temperature);
+        parameters.remove("system");
+        parameters.remove("messages");
+        return parameters;
+    }
+
+    static String providerName() {
+        return Provider.fromConfig().name().toLowerCase();
     }
 
     /// The model name observed on the most recent LLM response — the model actually served,

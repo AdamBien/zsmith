@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 import airhacks.zsmith.json.JSONArray;
 
@@ -16,6 +17,8 @@ import airhacks.zsmith.agent.control.SubAgentTool;
 import airhacks.zsmith.agent.control.Version;
 import airhacks.zsmith.agent.entity.AgentDefaults;
 import airhacks.zsmith.agent.entity.AgentTurnEvent;
+import airhacks.zsmith.agent.entity.Harness;
+import airhacks.zsmith.agent.entity.HarnessEvent;
 import airhacks.zsmith.llm.control.LLM;
 import airhacks.zsmith.llm.entity.ToolChoice;
 import airhacks.zsmith.configuration.control.ZCfg;
@@ -40,6 +43,7 @@ import airhacks.zsmith.memory.entity.Memory;
 import airhacks.zsmith.memory.entity.Message;
 import airhacks.zsmith.skills.boundary.SkillStore;
 import airhacks.zsmith.skills.control.LoadSkillTool;
+import airhacks.zsmith.skills.entity.Skill;
 import airhacks.zsmith.systemprompt.control.SystemPromptLoader;
 import airhacks.zsmith.tools.boundary.SandboxTools;
 import airhacks.zsmith.tools.boundary.SandboxedFileSystem;
@@ -49,11 +53,18 @@ import airhacks.zsmith.tools.boundary.Tool;
 import airhacks.zsmith.transcripts.boundary.TranscriptLog;
 import airhacks.zsmith.transcripts.entity.Transcript;
 
+/// `instructions` is the system prompt without the memories recalled into it — the part a
+/// developer authors, and so the part that says whether two runs were instructed alike.
 public record Agent(String name, String systemPrompt, Memory memory, Map<String, Tool> tools, int maxIterations,
-        float temperature, EpisodicMemoryStore episodicMemory) {
+        float temperature, EpisodicMemoryStore episodicMemory, String instructions) {
 
     public Agent {
         tools = new HashMap<>(tools);
+    }
+
+    public Agent(String name, String systemPrompt, Memory memory, Map<String, Tool> tools, int maxIterations,
+            float temperature, EpisodicMemoryStore episodicMemory) {
+        this(name, systemPrompt, memory, tools, maxIterations, temperature, episodicMemory, systemPrompt);
     }
 
     public static final String version = Version.current();
@@ -141,12 +152,12 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
 
     public Agent withMaxIterations(int maxIterations) {
         return new Agent(this.name, this.systemPrompt, this.memory, this.tools, maxIterations, this.temperature,
-                this.episodicMemory);
+                this.episodicMemory, this.instructions);
     }
 
     public Agent withTemperature(float temperature) {
         return new Agent(this.name, this.systemPrompt, this.memory, this.tools, this.maxIterations, temperature,
-                this.episodicMemory);
+                this.episodicMemory, this.instructions);
     }
 
     public Agent withEpisodicMemory() {
@@ -163,7 +174,7 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
                 ? this.systemPrompt
                 : this.systemPrompt + "\n\n" + catalog;
         var agent = new Agent(this.name, enrichedPrompt, this.memory, this.tools, this.maxIterations,
-                this.temperature, store);
+                this.temperature, store, this.instructions);
         agent.tools.put("store_memory", new StoreMemoryTool(store));
         agent.tools.put("recall_memory", new RecallMemoryTool(store));
         agent.tools.put("search_memory", new SearchMemoryTool(store));
@@ -178,7 +189,7 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
 
     public Agent withImprovementLog(ImprovementLog log) {
         var agent = new Agent(this.name, this.systemPrompt, this.memory, this.tools, this.maxIterations,
-                this.temperature, this.episodicMemory);
+                this.temperature, this.episodicMemory, this.instructions);
         agent.tools.put("report_improvement", new ReportImprovementTool(log));
         return agent;
     }
@@ -217,7 +228,7 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
 
     Agent cloneForSession() {
         return new Agent(this.name, this.systemPrompt, new Memory(), this.tools,
-                this.maxIterations, this.temperature, this.episodicMemory);
+                this.maxIterations, this.temperature, this.episodicMemory, this.instructions);
     }
 
     public Agent withSkills() {
@@ -234,11 +245,9 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
 
     public Agent withSkills(SkillStore store) {
         var catalog = store.catalog();
-        var enrichedPrompt = catalog.isEmpty()
-                ? this.systemPrompt
-                : this.systemPrompt + "\n\n" + catalog;
-        var agent = new Agent(this.name, enrichedPrompt, this.memory, this.tools, this.maxIterations, this.temperature,
-                this.episodicMemory);
+        var addition = catalog.isEmpty() ? "" : "\n\n" + catalog;
+        var agent = new Agent(this.name, this.systemPrompt + addition, this.memory, this.tools, this.maxIterations,
+                this.temperature, this.episodicMemory, this.instructions + addition);
         agent.tools.put("load_skill", new LoadSkillTool(store));
         return agent;
     }
@@ -252,8 +261,9 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
         if (inlined.isEmpty()) {
             return this;
         }
-        return new Agent(this.name, this.systemPrompt + "\n\n" + inlined, this.memory, this.tools,
-                this.maxIterations, this.temperature, this.episodicMemory);
+        var addition = "\n\n" + inlined;
+        return new Agent(this.name, this.systemPrompt + addition, this.memory, this.tools,
+                this.maxIterations, this.temperature, this.episodicMemory, this.instructions + addition);
     }
 
     String chatLoop(ProgressBar progress) {
@@ -267,6 +277,7 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
         /// sub-agent is running, which is what links a child run back into the tree.
         var parent = Correlations.current();
         var run = Correlation.start(parent);
+        var harnessId = recordHarness(run.runId());
         /// The message that started this loop is recorded already, so anything beyond it is
         /// an earlier exchange.
         var continued = this.memory.size() > 1;
@@ -335,10 +346,49 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
             if (lastText != null) {
                 Log.agent("last assistant text: " + Log.truncate(lastText, 500));
             }
-            storeTranscript(run.runId(), exitReason, turns);
+            storeTranscript(run.runId(), harnessId, exitReason, turns);
             progress.summary(RunTally.runningTokens(run.runId()));
             RunTally.discard(run.runId());
         }
+    }
+
+    /// Recorded before the first turn, so a run that dies in it still says what it ran on.
+    /// Answers the harness id, blank when it could not be worked out: a run is never held up by
+    /// its own auditing.
+    String recordHarness(String runId) {
+        try {
+            var harness = harness();
+            var event = HarnessEvent.of(this.name, runId, harness);
+            if (event.shouldCommit()) {
+                event.commit();
+            }
+            if (TranscriptLog.enabled()) {
+                TranscriptLog.forAgent(this.name).saveHarness(event.harnessId, harness.toFields());
+            }
+            return event.harnessId;
+        } catch (RuntimeException e) {
+            Log.warning("could not record the harness of run " + runId + ": " + e.getMessage());
+            return "";
+        }
+    }
+
+    Harness harness() {
+        var parameters = LLM.parameters(this.temperature)
+                .put("first_tool_call_required", ToolChoice.forTurn(0, false, hasWorkingTools()) == ToolChoice.required);
+        return new Harness(version, LLM.providerName(), parameters.toString(), this.maxIterations,
+                this.instructions, toolDefinitions().toString(), loadableSkills());
+    }
+
+    /// Sorted by name because a directory listing, which is where the skills come from, promises
+    /// no order.
+    String loadableSkills() {
+        return this.tools.values().stream()
+                .filter(LoadSkillTool.class::isInstance)
+                .map(LoadSkillTool.class::cast)
+                .flatMap(tool -> tool.skills().stream())
+                .sorted(Comparator.comparing(Skill::name))
+                .map(Skill::promptSection)
+                .collect(Collectors.joining("\n\n"));
     }
 
     /// Sorted by name so equal tool sets serialize byte-identically: the definitions render
@@ -393,12 +443,13 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
     /// The payload half of the claim check: the events of this run carry `runId`, this stores
     /// what was actually said under the same key. Off unless `transcripts.enabled` says
     /// otherwise — writing every conversation to disk is the user's decision.
-    void storeTranscript(String runId, String exitReason, int turns) {
+    void storeTranscript(String runId, String harnessId, String exitReason, int turns) {
         if (!TranscriptLog.enabled()) {
             return;
         }
         TranscriptLog.forAgent(this.name)
-                .save(Transcript.of(runId, this.name, exitReason, turns, this.memory.toJSON().toString()));
+                .save(Transcript.of(runId, this.name, exitReason, turns, this.memory.toJSON().toString())
+                        .ranOn(harnessId));
     }
 
     public void clearMemory() {

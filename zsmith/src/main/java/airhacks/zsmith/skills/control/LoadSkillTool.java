@@ -1,9 +1,12 @@
 package airhacks.zsmith.skills.control;
 
+import java.util.List;
+
 import airhacks.zsmith.json.JSONObject;
 
 import airhacks.zsmith.logging.control.Log;
 import airhacks.zsmith.skills.boundary.SkillStore;
+import airhacks.zsmith.skills.entity.Skill;
 import airhacks.zsmith.tools.boundary.Tool;
 
 public class LoadSkillTool implements Tool {
@@ -22,6 +25,11 @@ public class LoadSkillTool implements Tool {
     @Override
     public String description() {
         return "Loads a skill by name. Returns the full skill content with instructions the assistant should follow to complete the user's request.";
+    }
+
+    /// The skills this tool can load, so that a run can be told what was within its reach.
+    public List<Skill> skills() {
+        return this.store.allSkills();
     }
 
     enum Field { name }

@@ -3,10 +3,13 @@ package airhacks.zsmith.transcripts.boundary;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.SortedMap;
 
 import airhacks.zsmith.configuration.control.ZCfg;
 import airhacks.zsmith.htmldb.boundary.HtmlStore;
+import airhacks.zsmith.htmldb.entity.Entry;
 import airhacks.zsmith.logging.control.Log;
 import airhacks.zsmith.transcripts.entity.Transcript;
 
@@ -20,6 +23,7 @@ import airhacks.zsmith.transcripts.entity.Transcript;
 public record TranscriptLog(HtmlStore store) {
 
     static final String TRANSCRIPTS_TABLE = "transcripts";
+    static final String HARNESSES_TABLE = "harnesses";
 
     /// Off by default: a transcript is the whole conversation on disk, which is the user's
     /// call to make and not a side effect of upgrading.
@@ -54,6 +58,29 @@ public record TranscriptLog(HtmlStore store) {
             return this.store.get(TRANSCRIPTS_TABLE, runId).map(entry -> Transcript.fromFields(entry.fields()));
         } catch (IllegalArgumentException | IllegalStateException | UncheckedIOException e) {
             Log.warning("skipping unreadable transcript " + runId + ": " + e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    /// Keeps the text of the harness a transcript names. Written once: the id is a hash of the
+    /// content, so a page that exists already says the same.
+    public boolean saveHarness(String harnessId, SortedMap<String, String> fields) {
+        try {
+            if (!this.store.keys(HARNESSES_TABLE).contains(harnessId)) {
+                this.store.put(HARNESSES_TABLE, harnessId, fields);
+            }
+            return true;
+        } catch (IllegalArgumentException | UncheckedIOException e) {
+            Log.warning("could not store harness " + harnessId + ": " + e.getMessage());
+            return false;
+        }
+    }
+
+    public Optional<Map<String, String>> harness(String harnessId) {
+        try {
+            return this.store.get(HARNESSES_TABLE, harnessId).map(Entry::fields);
+        } catch (IllegalArgumentException | IllegalStateException | UncheckedIOException e) {
+            Log.warning("skipping unreadable harness " + harnessId + ": " + e.getMessage());
             return Optional.empty();
         }
     }

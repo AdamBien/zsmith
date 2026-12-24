@@ -10,4 +10,7 @@
 ///
 /// It also settles which copy is authoritative: JFR is at-most-once and drops under pressure,
 /// this is a file. The stream is an index over the store, not the record of last resort.
+///
+/// Beside the conversations it keeps the harness each one ran on, once per distinct harness: a
+/// conversation can only be held against another when both name what they ran on.
 package airhacks.zsmith.transcripts;

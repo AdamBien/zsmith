@@ -710,7 +710,7 @@ Run it directly:
 
 ### JFR Configuration
 
-zsmith emits JDK Flight Recorder events for every agent turn, LLM API call, tool invocation, sub-agent dispatch, skill load, and memory access, all under the `zsmith` category.
+zsmith emits JDK Flight Recorder events for every run's harness, agent turn, LLM API call, tool invocation, sub-agent dispatch, skill load, and memory access, all under the `zsmith` category.
 
 The simplest way to record them is configuration: no launcher flag, and it travels with the agent when the script is copied:
 
@@ -731,6 +731,7 @@ Open `calculator.jfr` in JDK Mission Control and filter the event browser by cat
 | Event | Category | What it captures |
 |-------|----------|------------------|
 | `airhacks.zsmith.agent.Turn` | `zsmith / agent` | One iteration of the chat loop with stop reason and tool counts |
+| `airhacks.zsmith.agent.Harness` | `zsmith / agent` | What a run ran on: version, provider, model settings, iteration limit, and hashes of instructions, tools and skills |
 | `airhacks.zsmith.claude.APICall` | `zsmith / claude` | HTTP call to the Anthropic Messages API with token usage and attempt number |
 | `airhacks.zsmith.openai.APICall` | `zsmith / openai` | HTTP call to the OpenAI Chat Completions API with token usage |
 | `airhacks.zsmith.lightmetal.APICall` | `zsmith / lightmetal` | In-process GGUF generation call with token usage |
@@ -812,6 +813,18 @@ transcripts.enabled=true
 ```
 
 Off by default: this writes whole conversations to disk. Records are browsable XHTML pages under `~/.zsmith/[agentName]/memory/transcripts/`, and readable in code through `TranscriptLog.forAgent(name).read(runId)`.
+
+### Harness
+
+Every run records the harness it ran on, so runs before and after a change can be told apart. Two runs with the same `harnessId` had the same zsmith version, provider, model settings, iteration limit, instructions, tool definitions and loadable skills. The `Harness` event also carries a hash per part, which shows *what* changed:
+
+```bash
+jfr print --events airhacks.zsmith.agent.Harness ~/.zsmith/airhacksfm/recordings/airhacksfm-93248.jfr
+```
+
+With `transcripts.enabled=true` each transcript names its harness, and the full text is stored once per harness under `~/.zsmith/[agentName]/memory/harnesses/`, readable through `TranscriptLog.forAgent(name).harness(harnessId)`.
+
+Recalled memories are not part of the instructions hash: an agent that remembers something new still runs on the same harness. Two changes go unnoticed: the code of a tool whose name, description and schema stay the same, and tool permissions.
 
 ## Serving over HTTP
 

@@ -408,6 +408,15 @@ public interface Claude {
         return payload;
     }
 
+    /// What the current model is asked with on either wire when there is nothing to ask: the
+    /// settings alone.
+    static JSONObject requestWithoutConversation(float temperature) {
+        var none = new JSONArray();
+        return currentModel.wire() == Wire.OPENAI
+                ? openAIRequest(currentModel, none, none, temperature, "", ToolChoice.auto)
+                : claudeRequest(currentModel, none, none, temperature, "", ToolChoice.auto);
+    }
+
     static JSONObject thinkingConfig(Models model) {
         if (!model.supports(Capability.ADAPTIVE_THINKING)) return null;
         var mode = ZCfg.string("claude.thinking", null);
