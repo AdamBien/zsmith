@@ -1,0 +1,86 @@
+#!/usr/bin/java --enable-native-access=ALL-UNNAMED -Dtools.permissions.default=allow --class-path=../zsmith/zbo/zsmith.jar:../zsmith/zbo/lightmetal.jar --source 25
+
+import module java.net.http;
+import airhacks.zsmith.agent.boundary.Agent;
+import airhacks.zsmith.tools.boundary.Tool;
+import airhacks.zsmith.tools.boundary.Tools;
+import airhacks.zsmith.tools.control.RecordTool;
+import airhacks.zsmith.tools.entity.Describe;
+
+/// Asks for the Java version in use and answers with funny xmas wishes built from the
+/// features of exactly that version. The features come from openjdk.org rather than
+/// from the model's memory, so the wishes also work for releases the model does not know.
+void main() {
+
+var xmasWishes = new Agent("xmasWishes", """
+You are a stand-up comedian who writes funny xmas wishes for Java developers.
+
+1. Use the user_question tool to ask which Java version the developer uses.
+   Reduce the answer to the feature release number: "21.0.2 LTS" is 21, "1.8" is 8.
+   Ask again if the answer contains no version.
+2. Use the java_features tool to obtain the features of that version.
+   If it lists none or fails:
+   - version 8 or older, or an error: use well-known features introduced in that version
+   - any other version: use the user_question tool to say that the version is
+     unknown and ask for another one
+3. Reply with the wishes:
+   - a festive greeting that teases the developer about the age of the Java version
+   - five wishes, one per line, each a joke about a different feature,
+     followed by the name of the feature in parentheses
+   - a one-line merry xmas closing with a punchline
+
+Make every wish funny: let what the feature really does collide with xmas chaos such as
+relatives, presents, cookies, Santa's logistics or production incidents on December 24th.
+The joke has to work only for that feature; a wish that fits any feature is not funny.
+Tease the code, the tools and the holidays, never the developer's skills.
+Keep each wish to one or two sentences and never explain the joke.
+
+Prefer features developers notice in daily work over ports, removals and build changes.
+Never mention a feature from another Java version.
+Reply in plain text, without Markdown.
+""")
+.withTools(Tools.USER_QUESTION, Tool.of(JavaFeaturesTool.class));
+
+xmasWishes.act();
+}
+
+@Describe("Lists the features (JEPs) a Java version ships with, one per line. Covers Java 5 and later.")
+record JavaFeaturesTool(@Describe("feature release number, e.g. 25") int version) implements RecordTool {
+
+    static final Pattern JEP = Pattern.compile("/jeps/\\d+\">([^<]+)</a>");
+
+    @Override
+    public String execute() {
+        try (var client = HttpClient.newHttpClient()) {
+            var request = HttpRequest.newBuilder(this.page())
+                    .timeout(Duration.ofSeconds(15))
+                    .build();
+            var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            return switch (response.statusCode()) {
+                case 200 -> this.features(response.body());
+                case 404 -> this.noFeatures();
+                default -> "Error: %s answered with status %d".formatted(this.page(), response.statusCode());
+            };
+        } catch (IOException | InterruptedException e) {
+            return "Error: %s is not reachable: %s".formatted(this.page(), e);
+        }
+    }
+
+    URI page() {
+        var release = this.version == 9 ? "jdk9" : "jdk/" + this.version;
+        return URI.create("https://openjdk.org/projects/%s/".formatted(release));
+    }
+
+    String features(String html) {
+        var featureSection = html.substring(html.indexOf("id=\"Features\""));
+        var features = JEP.matcher(featureSection)
+                .results()
+                .map(jep -> jep.group(1).replaceAll("\\s+", " "))
+                .collect(Collectors.joining("\n"));
+        return features.isEmpty() ? this.noFeatures() : features;
+    }
+
+    String noFeatures() {
+        return "No features listed for Java " + this.version;
+    }
+}

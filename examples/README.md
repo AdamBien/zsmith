@@ -16,6 +16,7 @@ All examples expect `zsmith.jar` and `lightmetal.jar` on the classpath (resolved
 | [`helloWorld`](helloWorld) | The minimal agent — a system prompt and a single `act()` call, result printed to stdout. |
 | [`calculator`](calculator) | Built-in tools (`USER_QUESTION`, `USER_MESSAGE`, `CALCULATOR`) driving an interactive question → evaluate → answer loop. |
 | [`currentDate`](currentDate) | Defining custom tools inline with `Tool.of(...)`, including one with a typed input schema. |
+| [`xmasWishes`](xmasWishes) | A custom tool declared as a record (`RecordTool`, `@Describe`) — asks for your Java version, reads the features of that release from [openjdk.org](https://openjdk.org/projects/jdk/), and turns them into funny xmas wishes. |
 | [`fileCalculator`](fileCalculator) | File I/O tools (`READ_ANY_FILE`, `WRITE_ANY_FILE`) — read an expression from a file, compute, write the result back. |
 | [`transcriber`](transcriber) | Sub-agent delegation (`withSubAgent`) plus persistent episodic memory (`withEpisodicMemory`) over a podcast-transcript workflow. |
 | [`linkTitler`](linkTitler) | A delegating agent that hands each URL to a `link_labeler` sub-agent, keeping fetched page content out of the parent's context. Reads/writes the clipboard. |
