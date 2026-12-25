@@ -22,6 +22,9 @@ import java.util.stream.Stream;
  * var debug = ZCfg.bool("debug.enabled", false);
  * var dbUrl = ZCfg.string("db.url", "localhost:5432");
  * </pre>
+ *
+ * <p>Copied from zcfg, https://github.com/AdamBien/zcfg — zero-dependency configuration utility by Adam Bien,
+ * extended with the per-agent configuration and directories of zsmith.
  */
 public class ZCfg {
 

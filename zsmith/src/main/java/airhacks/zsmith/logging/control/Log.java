@@ -5,6 +5,7 @@ import java.util.EnumSet;
 
 import airhacks.zsmith.configuration.control.ZCfg;
 
+/// Copied from zcl, https://github.com/AdamBien/zcl — zero-dependency colour logger by Adam Bien, adapted to the channels and destinations of zsmith.
 public enum Log {
 
     ERROR("❌", Color.RED, System.err),
