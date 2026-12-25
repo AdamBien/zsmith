@@ -73,7 +73,6 @@
 /// - The rules of a valid request and the context window limit — lightmetal (D2)
 /// - Thresholds, filtering and escalation on a confidence — the caller's policy
 /// - Selecting the model provider of the reasoning loop — `llm`, bound by system invariant S1
-/// - Running the reasoning loop on a lightmetal generator in the process that decides — lightmetal loads a decider or a generator, never both (system doc D6)
 /// - Chat through lightmetal — the `lightmetal` package
 /// - A decider served over the network
 /// - Question sets fixed by the script author (D3)

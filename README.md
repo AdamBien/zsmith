@@ -550,7 +550,17 @@ agent.withTools(decider.tool());
 lightmetal.decider.model=strands-decider-12B-gemma4-v2-2611-Q8_0.gguf
 ```
 
-With `lightmetal.decider.model` set, `lightmetal.jar` no longer auto-selects lightmetal chat: the agent loop runs on `llm.provider` (Claude by default), because lightmetal loads a decider or a generator in one process, never both. Unset, lightmetal's own `model` setting names the decider and the auto-selection stays as described above. Invalid requests are rejected by lightmetal; `decide` fails with its message, and the `decide` tool answers it as text so the model can correct its questions.
+With `lightmetal.decider.model` set, `lightmetal.jar` no longer auto-selects lightmetal chat: the agent loop runs on `llm.provider` (Claude by default), because the jar is then on the classpath for the decider. Unset, lightmetal's own `model` setting names the decider and the auto-selection stays as described above. Invalid requests are rejected by lightmetal; `decide` fails with its message, and the `decide` tool answers it as text so the model can correct its questions.
+
+To run both the agent loop and the decisions on lightmetal, configure it as the provider and name both models. Each stays loaded, so both must fit in memory:
+
+```properties
+llm.provider=lightmetal
+lightmetal.model=/abs/path/to/model.gguf
+lightmetal.decider.model=strands-decider-12B-gemma4-v2-2611-Q8_0.gguf
+```
+
+Name both, because either one falls back to lightmetal's own `model` setting. This needs a `lightmetal.jar` whose chat and decision providers may share a process; check [lightmetal's README](https://github.com/AdamBien/lightmetal#strands-decider) for what is tested on Metal.
 
 For benchmarking or remote inference you can also point the **Claude** client at LightMetal's HTTP server (`-serve` mode); its `/v1/messages` endpoint is byte-compatible with Anthropic's:
 

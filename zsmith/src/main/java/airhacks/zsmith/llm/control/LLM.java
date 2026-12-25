@@ -84,8 +84,8 @@ public interface LLM {
         }
 
         /// lightmetal.jar on the classpath selects lightmetal chat whatever is configured —
-        /// unless a decider model is configured: lightmetal loads a decider or a generator,
-        /// never both, so the jar is then there for the decider and the configuration decides.
+        /// unless a decider model is configured: the jar is then there for the decider, so the
+        /// configuration decides, and lightmetal can be configured for the chat beside it.
         public static Provider select(boolean lightMetalChat, boolean deciderConfigured, String configured) {
             if (lightMetalChat && !deciderConfigured) {
                 if (configured != null && !"lightmetal".equalsIgnoreCase(configured)) {
