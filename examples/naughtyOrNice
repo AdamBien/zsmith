@@ -1,4 +1,4 @@
-#!/usr/bin/java --enable-native-access=ALL-UNNAMED -Dlightmetal.decider.model=strands-decider-12B-gemma4-v2-2611-Q8_0.gguf --class-path=../zsmith/zbo/zsmith.jar:../zsmith/zbo/lightmetal.jar --source 25
+#!/usr/bin/java -Dlightmetal.decider.model=strands-decider-E2B-gemma4-v2-2611-Q8_0.gguf --class-path=../zsmith/zbo/zsmith.jar:../zsmith/zbo/lightmetal.jar --source 25
 
 import airhacks.zsmith.agent.boundary.Agent;
 import airhacks.zsmith.decider.boundary.Decider;
@@ -41,22 +41,16 @@ If the confidence is below 60 percent, add that Santa is checking the list twice
 Be funny, tease the code and never the person. Reply in plain text, without Markdown.
 """);
 
-Decision decision;
-try {
-    decision = Decider.configured().decide(code,
+var decision = Decider.configured().decide(code,
             Question.choice("verdict", "Which kind of developer wrote this Java code?", Map.of(
                     "nice", "Lean, readable and maintainable code. KISS and YAGNI: the simplest solution that works, Java SE APIs instead of custom code or external dependencies, names that state responsibilities.",
                     "naughty", "Overengineered code. Abstractions and indirections without a need: interfaces with a single implementation, factories, managers and Impl classes, methods that only delegate, options and extension points nobody asked for.")),
             Question.score("overengineering", "How overengineered is this Java code for what it does?",
                     "lean", "some ceremony", "overengineered", "enterprise cathedral"),
             Question.noul("external_dependencies", "Does this Java code use libraries or frameworks that are not part of Java SE?"));
-} catch (IllegalStateException e) {
-    // names what is missing or wrong: lightmetal.jar, the decider model, or a file that is too long
-    IO.println(e.getMessage());
-    return;
-}
 
-var verdict = decision.answers().stream()
+var verdict = decision.answers()
+        .stream()
         .map(Answer::line)
         .collect(Collectors.joining("\n"));
 santa.chat(verdict + "\n\n" + code);
