@@ -85,6 +85,8 @@ void reportsModelTokensAndTime() {
 void sendsTheRequestAsSubmitted() {
     var all = List.of(URGENT, TEAM, ANGER);
     var oneOption = Question.choice("team", " ", options("billing", "payments"));
+    var severity = Question.choice("team", "How severe is it?",
+            options("low", "can wait", "medium", "this week", "high", "today", "critical", "now"));
     var sent = List.of(
             new Sent(R2_6, "the state and every question", STATE, all, request ->
                     STATE.equals(request.getString("state"))
@@ -98,6 +100,9 @@ void sendsTheRequestAsSubmitted() {
             new Sent(R2_8, "every option with its description", STATE, all, request ->
                     Map.of("billing", "payments, payouts", "technical", "bugs, outages")
                             .equals(question(request, "team").getJSONObject("criteria").toMap())),
+            new Sent(R2_8, "the options in the submitted order", STATE, List.of(severity), request ->
+                    List.of("low", "medium", "high", "critical")
+                            .equals(List.copyOf(question(request, "team").getJSONObject("criteria").keySet()))),
             new Sent(R2_9, "the levels in the submitted order", STATE, all, request ->
                     List.of("calm", "frustrated", "furious")
                             .equals(question(request, "anger").getJSONArray("criteria").toList())),

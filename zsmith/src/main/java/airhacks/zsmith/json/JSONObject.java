@@ -157,13 +157,9 @@ public class JSONObject {
      * Construct an empty JSONObject.
      */
     public JSONObject() {
-        // HashMap is used on purpose to ensure that elements are unordered by
-        // the specification.
-        // JSON tends to be a portable transfer format to allows the container
-        // implementations to rearrange their items for a faster element
-        // retrieval based on associative access.
-        // Therefore, an implementation mustn't rely on the order of the item.
-        this.map = new HashMap<>();
+        // Insertion order is kept on purpose, although JSON defines none: a choice
+        // question's options reach the decider model in the order they are written.
+        this.map = new LinkedHashMap<>();
     }
 
     /**
@@ -381,9 +377,9 @@ public class JSONObject {
           throw new IllegalStateException("JSONObject has reached recursion depth limit of " + jsonParserConfiguration.getMaxNestingDepth());
         }
         if (m == null) {
-            this.map = new HashMap<>();
+            this.map = new LinkedHashMap<>();
         } else {
-            this.map = new HashMap<>(m.size());
+            this.map = new LinkedHashMap<>(m.size());
         	for (final Entry<?, ?> e : m.entrySet()) {
         	    if(e.getKey() == null) {
         	        throw new NullPointerException("Null key.");
@@ -550,7 +546,7 @@ public class JSONObject {
      * @param initialCapacity initial capacity of the internal map.
      */
     protected JSONObject(int initialCapacity){
-        this.map = new HashMap<>(initialCapacity);
+        this.map = new LinkedHashMap<>(initialCapacity);
     }
 
     /**

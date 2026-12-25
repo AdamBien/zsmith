@@ -54,6 +54,15 @@ void main() {
             : "%s — %s: expected the state and the three questions as one decision but sent %s"
                     .formatted(R4_3, R4_3.statement(), requests);
 
+    tool.execute(new JSONObject("""
+            {"state": "s", "questions": [{"name": "team", "type": "choice", "instructions": "How severe is it?",
+              "criteria": {"low": "can wait", "medium": "this week", "high": "today", "critical": "now"}}]}"""));
+    var options = List.copyOf(new JSONObject(requests.getLast()).getJSONObject("questions")
+            .getJSONObject("team").getJSONObject("criteria").keySet());
+    assert List.of("low", "medium", "high", "critical").equals(options)
+            : "%s — %s: expected the options in the order the agent's model wrote them but sent %s"
+                    .formatted(R4_3, R4_3.statement(), options);
+
     var lines = answered.lines().toList();
     assert lines.size() == 3 && lines.get(0).startsWith("anger: score 1.19")
             && lines.get(1).equals("urgent: noul 0.9966") && lines.get(2).startsWith("team: choice billing")
