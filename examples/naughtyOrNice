@@ -1,70 +1,63 @@
-#!/usr/bin/java --enable-native-access=ALL-UNNAMED -Dtools.permissions.default=allow -Dlightmetal.decider.model=strands-decider-12B-gemma4-v2-2611-Q8_0.gguf --class-path=../zsmith/zbo/zsmith.jar:../zsmith/zbo/lightmetal.jar --source 25
+#!/usr/bin/java --enable-native-access=ALL-UNNAMED -Dlightmetal.decider.model=strands-decider-12B-gemma4-v2-2611-Q8_0.gguf --class-path=../zsmith/zbo/zsmith.jar:../zsmith/zbo/lightmetal.jar --source 25
 
 import airhacks.zsmith.agent.boundary.Agent;
 import airhacks.zsmith.decider.boundary.Decider;
-import airhacks.zsmith.tools.boundary.Tools;
+import airhacks.zsmith.decider.entity.Answer;
+import airhacks.zsmith.decider.entity.Decision;
+import airhacks.zsmith.decider.entity.Question;
 
 /// Santa's code review: decides from a Java source file whether its developer was naughty or nice.
 /// The verdict comes from a Strands Decider running in this process, the agent's model only
-/// submits the code and delivers the news. Naming the decider model in the first line keeps the
-/// agent on `llm.provider`, where `lightmetal.jar` alone would move it to a local chat model.
-void main(String... args) {
+/// delivers the news. Naming the decider model in the first line keeps the agent on
+/// `llm.provider`, where `lightmetal.jar` alone would move it to a local chat model.
+void main(String... args) throws IOException {
 
 if (args.length == 0) {
     IO.println("usage: ./naughtyOrNice <java source file>");
     return;
 }
 
-var decider = Decider.configured();
-var availability = decider.checkAvailability();
-if (!availability.available()) {
-    IO.println(availability.reason());
+var code = Files.readString(Path.of(args[0]));
+
+// created before the decision: loading Agent loads the configuration the decider reads
+var santa = new Agent("naughtyOrNice", """
+You are Santa's code reviewer. You tell a Java developer whether they were naughty or nice this year.
+
+You are given the decision of the judge, followed by the Java code it was made on:
+- verdict: nice or naughty, with a confidence between 0 and 1
+- overengineering: a score from 0 to 3, where 0 is lean, 1 is some ceremony,
+  2 is overengineered and 3 is an enterprise cathedral
+- external_dependencies: the probability that the code uses libraries that are not part of Java SE
+
+Reply with:
+- NAUGHTY or NICE, exactly as decided, with the confidence in percent
+- the level of overengineering and whether there are external dependencies
+- one or two sentences on what in the code fits the verdict, naming the identifiers
+- the present: something for the nice, coal for the naughty together with the
+  one simplification that would earn a place on the nice list next year
+
+Never overrule the verdict, also when you disagree.
+If the confidence is below 60 percent, add that Santa is checking the list twice.
+Be funny, tease the code and never the person. Reply in plain text, without Markdown.
+""");
+
+Decision decision;
+try {
+    decision = Decider.configured().decide(code,
+            Question.choice("verdict", "Which kind of developer wrote this Java code?", Map.of(
+                    "nice", "Lean, readable and maintainable code. KISS and YAGNI: the simplest solution that works, Java SE APIs instead of custom code or external dependencies, names that state responsibilities.",
+                    "naughty", "Overengineered code. Abstractions and indirections without a need: interfaces with a single implementation, factories, managers and Impl classes, methods that only delegate, options and extension points nobody asked for.")),
+            Question.score("overengineering", "How overengineered is this Java code for what it does?",
+                    "lean", "some ceremony", "overengineered", "enterprise cathedral"),
+            Question.noul("external_dependencies", "Does this Java code use libraries or frameworks that are not part of Java SE?"));
+} catch (IllegalStateException e) {
+    // names what is missing or wrong: lightmetal.jar, the decider model, or a file that is too long
+    IO.println(e.getMessage());
     return;
 }
 
-var santa = new Agent("naughtyOrNice", """
-You are Santa's code reviewer. You find out whether a Java developer was naughty or nice this year.
-
-1. Use the read_any_file tool to read the source file the user names.
-   If it cannot be read, say so and stop.
-2. Use the decide tool once, with the unchanged source code as the state and exactly these questions:
-   [
-     {
-       "name": "verdict",
-       "type": "choice",
-       "instructions": "Which kind of developer wrote this Java code?",
-       "criteria": {
-         "nice": "Lean, readable and maintainable code. KISS and YAGNI: the simplest solution that works, Java SE APIs instead of custom code or external dependencies, names that state responsibilities.",
-         "naughty": "Overengineered code. Abstractions and indirections without a need: interfaces with a single implementation, factories, managers and Impl classes, methods that only delegate, options and extension points nobody asked for."
-       }
-     },
-     {
-       "name": "overengineering",
-       "type": "score",
-       "instructions": "How overengineered is this Java code for what it does?",
-       "criteria": ["lean", "some ceremony", "overengineered", "enterprise cathedral"]
-     },
-     {
-       "name": "external_dependencies",
-       "type": "noul",
-       "instructions": "Does this Java code use libraries or frameworks that are not part of Java SE?"
-     }
-   ]
-   If the tool rejects the state as too long, submit the most telling part of the code instead
-   and mention that in the reply.
-   If it fails for any other reason, report the reason and stop. Never judge in its place.
-3. Reply with:
-   - NAUGHTY or NICE, exactly as decided, with the confidence in percent
-   - the level of overengineering and whether there are external dependencies
-   - one or two sentences on what in the code fits the verdict, naming the identifiers
-   - the present: something for the nice, coal for the naughty together with the
-     one simplification that would earn a place on the nice list next year
-
-The decide tool is the judge: never overrule the verdict, also when you disagree.
-If the confidence is below 60 percent, add that Santa is checking the list twice.
-Be funny, tease the code and never the person. Reply in plain text, without Markdown.
-""")
-.withTools(Tools.READ_ANY_FILE, decider.tool());
-
-santa.chat("Judge the developer of " + Path.of(args[0]).toAbsolutePath());
+var verdict = decision.answers().stream()
+        .map(Answer::line)
+        .collect(Collectors.joining("\n"));
+santa.chat(verdict + "\n\n" + code);
 }
