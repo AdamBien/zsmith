@@ -29,14 +29,17 @@ import airhacks.zsmith.logging.control.Log;
 ///
 /// One change that cannot be applied fails the whole dream: a change naming a memory that
 /// does not exist shows the model misread the store.
-public record Reorganization(List<Episode> memories, Set<String> runs, Scope scope, String startedAt) {
+///
+/// `sessions` holds, for every run the dream read, the session it belongs to.
+public record Reorganization(List<Episode> memories, Map<String, String> sessions, Scope scope, String startedAt) {
 
     static final String MERGE = "merge";
     static final String SUPERSEDE = "supersede";
     static final String ADD = "add";
     static final String GAPS = "gaps";
 
-    /// A mistake counts as recurring from this many runs on.
+    /// A mistake counts as recurring from this many sessions on. Runs would not do: a later run
+    /// of a session repeats the conversation of the earlier ones, mistakes included.
     static final int RECURRING = 2;
 
     public Candidate apply(String answer) {
@@ -60,7 +63,7 @@ public record Reorganization(List<Episode> memories, Set<String> runs, Scope sco
         add(array(proposal, ADD), result, changes);
 
         var gapReports = gapReports(array(proposal, GAPS));
-        var report = DreamReport.of(this.scope, this.startedAt, changes, gapReports, List.copyOf(this.runs));
+        var report = DreamReport.of(this.scope, this.startedAt, changes, gapReports, List.copyOf(this.sessions.keySet()));
         return new Candidate(result, report);
     }
 
@@ -132,7 +135,7 @@ public record Reorganization(List<Episode> memories, Set<String> runs, Scope sco
             var gap = gaps.getJSONObject(index);
             var shownIn = new LinkedHashSet<>(strings(array(gap, "runs")));
             shownIn.forEach(this::knownRun);
-            if (shownIn.size() < RECURRING) {
+            if (sessionsOf(shownIn) < RECURRING) {
                 continue;
             }
             try {
@@ -149,6 +152,10 @@ public record Reorganization(List<Episode> memories, Set<String> runs, Scope sco
             }
         }
         return gapReports;
+    }
+
+    long sessionsOf(Set<String> runs) {
+        return runs.stream().map(this.sessions::get).distinct().count();
     }
 
     /// A dream of one scope neither reads nor writes the other.
@@ -172,7 +179,7 @@ public record Reorganization(List<Episode> memories, Set<String> runs, Scope sco
     }
 
     String knownRun(String run) {
-        if (!this.runs.contains(run)) {
+        if (!this.sessions.containsKey(run)) {
             throw inapplicable("the dream read no transcript of run '" + run + "'");
         }
         return run;

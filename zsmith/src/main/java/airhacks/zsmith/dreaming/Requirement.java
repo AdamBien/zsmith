@@ -75,12 +75,14 @@ public @interface Requirement {
         /// If a dream fails, then the BC shall keep an earlier waiting candidate store unchanged.
         R6_5("R6.5", "If a dream fails, then the BC shall keep an earlier waiting candidate store unchanged."),
 
-        /// When the transcripts show the same mistake in at least 2 runs, the BC shall propose a gap report on the agent's instructions with the candidate store.
-        R7_1("R7.1", "When the transcripts show the same mistake in at least 2 runs, the BC shall propose a gap report on the agent's instructions with the candidate store."),
+        /// When the transcripts show the same mistake in at least 2 sessions, the BC shall propose a gap report on the agent's instructions with the candidate store.
+        R7_1("R7.1", "When the transcripts show the same mistake in at least 2 sessions, the BC shall propose a gap report on the agent's instructions with the candidate store."),
         /// The BC shall write no gap report to the improvements backlog before the dream is adopted.
         R7_2("R7.2", "The BC shall write no gap report to the improvements backlog before the dream is adopted."),
         /// The BC shall name in a gap report every run whose transcript showed the mistake.
         R7_3("R7.3", "The BC shall name in a gap report every run whose transcript showed the mistake."),
+        /// If a transcript names no session, then the BC shall count its run as a session of its own.
+        R7_4("R7.4", "If a transcript names no session, then the BC shall count its run as a session of its own."),
 
         /// When adoption is requested, the BC shall make the waiting candidate store the memory store that later sessions read.
         R8_1("R8.1", "When adoption is requested, the BC shall make the waiting candidate store the memory store that later sessions read."),

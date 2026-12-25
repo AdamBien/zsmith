@@ -16,7 +16,8 @@ public interface Prompt {
     String INSTRUCTIONS = """
             You reorganize the long-term memory of an AI agent between its sessions.
             The user message is a JSON object with "memories" (each with id, type, time and statement)
-            and "transcripts" (each with run, time and conversation) of past sessions.
+            and "transcripts" (each with run, session, time and conversation) of past sessions.
+            Transcripts of one session are the same conversation: a later one repeats the earlier ones.
 
             Propose changes, and nothing else, as one JSON object:
             {
@@ -34,7 +35,8 @@ public interface Prompt {
               name that memory in "by_memory" or that run in "by_run". Never leave out a memory for any other reason.
             - add: only a durable fact a transcript shows and no memory states; name the run that shows it.
               Never add a fact about the user.
-            - gaps: only a mistake the agent made in at least two runs because of its instructions; name those runs.
+            - gaps: only a mistake the agent made in at least two different sessions because of its instructions;
+              name the runs that show it.
               "artifact" is exactly one of the words prompt, skill or tool: the kind of instruction that is lacking,
               never the subject of the mistake. Use prompt when unsure.
             - A memory appears in at most one merge or supersede. Use only the given ids and runs.
@@ -82,6 +84,7 @@ public interface Prompt {
         for (var transcript : transcripts) {
             listedTranscripts.put(new JSONObject()
                     .put("run", transcript.runId())
+                    .put("session", transcript.sessionOrRun())
                     .put("time", transcript.timestamp())
                     .put("conversation", transcript.conversation()));
         }

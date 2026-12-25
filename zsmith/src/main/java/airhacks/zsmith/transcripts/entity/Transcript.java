@@ -92,6 +92,12 @@ public record Transcript(String runId, String agent, String outcome, int turns, 
                 this.timestamp, this.harness, this.rating, this.ratingReason, this.parentRunId, sessionId);
     }
 
+    /// What tells two conversations apart. A transcript whose session is not known stands for a
+    /// conversation of its own.
+    public String sessionOrRun() {
+        return this.sessionId.isBlank() ? this.runId : this.sessionId;
+    }
+
     public SortedMap<String, String> toFields() {
         var fields = new TreeMap<String, String>();
         fields.put(RUN_ID, this.runId);
