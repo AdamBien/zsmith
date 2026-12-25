@@ -21,7 +21,7 @@ public interface Model {
 
     LLMResponse invoke(String system, JSONArray messages, JSONArray tools, float temperature, ToolChoice toolChoice);
 
-    /// A fresh conversation holding the memories and transcripts as its only message and no
+    /// A fresh conversation holding the material as its only message and no
     /// tools. A reply cut off by the output limit is a failure: half a list of changes is
     /// not a smaller dream, it is an unknown one.
     default String answer(String instructions, String material) {

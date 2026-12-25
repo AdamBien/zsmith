@@ -9,6 +9,7 @@ import jdk.jfr.consumer.RecordedEvent;
 import airhacks.zsmith.agent.entity.AgentTurnEvent;
 import airhacks.zsmith.agent.entity.SubAgentDispatchEvent;
 import airhacks.zsmith.claude.entity.ClaudeAPICallEvent;
+import airhacks.zsmith.fm.entity.FmAPICallEvent;
 import airhacks.zsmith.lightmetal.entity.LightMetalAPICallEvent;
 import airhacks.zsmith.openai.entity.OpenAIAPICallEvent;
 import airhacks.zsmith.telemetry.entity.RunReport;
@@ -49,15 +50,17 @@ public class RunAggregator implements Consumer<RecordedEvent> {
             case AgentTurnEvent.NAME -> fromTurn(event, runId);
             case ToolInvocationEvent.NAME -> fromToolInvocation(event, runId);
             case ClaudeAPICallEvent.NAME -> fromApiCall(event, runId, number(event, "attempt") > 1 ? 1 : 0);
-            case OpenAIAPICallEvent.NAME, LightMetalAPICallEvent.NAME -> fromApiCall(event, runId, 0);
+            case OpenAIAPICallEvent.NAME, LightMetalAPICallEvent.NAME, FmAPICallEvent.NAME ->
+                fromApiCall(event, runId, 0);
             case SubAgentDispatchEvent.NAME -> fromDispatch(runId);
             default -> RunReport.empty(runId);
         };
     }
 
     static RunReport fromTurn(RecordedEvent event, String runId) {
+        var terminal = event.getBoolean("terminal");
         return new RunReport(runId, text(event, "agentName"), number(event, "depth"), 1, 0, 0, Map.of(), 0, 0, 0,
-                TokenUsage.NONE, event.getBoolean("terminal"));
+                Map.of(), TokenUsage.NONE, terminal, terminal ? text(event, "stopReason") : "");
     }
 
     /// A tool that was denied or missing never ran, but the turn still spent a round trip on
@@ -68,7 +71,7 @@ public class RunAggregator implements Consumer<RecordedEvent> {
         var failed = !"success".equals(outcome);
         var kind = failureKind(text(event, "errorType"), outcome);
         return new RunReport(runId, "", 0, 0, 1, failed ? 1 : 0, failed ? Map.of(kind, 1) : Map.of(), 0, 0, 0,
-                TokenUsage.NONE, false);
+                Map.of(), TokenUsage.NONE, false, "");
     }
 
     static String failureKind(String errorType, String outcome) {
@@ -79,11 +82,24 @@ public class RunAggregator implements Consumer<RecordedEvent> {
     }
 
     static RunReport fromApiCall(RecordedEvent event, String runId, int retries) {
-        return new RunReport(runId, "", 0, 0, 0, 0, Map.of(), 0, 1, retries, tokensOf(event), false);
+        var kind = apiFailureKind(event);
+        return new RunReport(runId, "", 0, 0, 0, 0, Map.of(), 0, 1, retries,
+                kind.isBlank() ? Map.of() : Map.of(kind, 1), tokensOf(event), false, "");
+    }
+
+    /// Blank for a call that was answered. The status is preferred where the endpoint gave one:
+    /// what a transport throws on a 500 is its own wrapper and names nothing. A call that recorded
+    /// neither, as an in-process one does when it succeeds, was answered.
+    static String apiFailureKind(RecordedEvent event) {
+        var status = number(event, "statusCode");
+        if (status != 0 && status != 200) {
+            return "http_" + status;
+        }
+        return text(event, "errorType");
     }
 
     static RunReport fromDispatch(String runId) {
-        return new RunReport(runId, "", 0, 0, 0, 0, Map.of(), 1, 0, 0, TokenUsage.NONE, false);
+        return new RunReport(runId, "", 0, 0, 0, 0, Map.of(), 1, 0, 0, Map.of(), TokenUsage.NONE, false, "");
     }
 
     static TokenUsage tokensOf(RecordedEvent event) {

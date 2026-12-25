@@ -64,9 +64,11 @@ public interface Diagnostics {
         findings.addAll(carriedContext(timeline, report));
         batching(timeline).ifPresent(findings::add);
         if (report != null) {
+            findings.add(apiFailures(timeline.runId(), report));
             findings.add(retries(timeline.runId(), report));
             findings.add(toolFailures(timeline.runId(), report));
             completeness(timeline.runId(), report).ifPresent(findings::add);
+            unfinishedAnswer(timeline.runId(), report).ifPresent(findings::add);
         }
         delegation(timeline, report).ifPresent(findings::add);
         findings.sort(Comparator.comparing(Finding::severity));
@@ -162,9 +164,25 @@ public interface Diagnostics {
                 "tool calls were asked for one at a time, a round trip each", evidence));
     }
 
+    /// A run without a single recorded call is not a run whose calls all worked. Either the
+    /// recording has a hole or the run failed before its first call, so it does not pass.
+    static Finding apiFailures(String runId, RunReport report) {
+        if (report.apiCalls() == 0) {
+            return Finding.note(runId, "api-failures", "the recording carries no API call of this run",
+                    "%d turns, 0 calls".formatted(report.turns()));
+        }
+        if (report.failedApiCalls() == 0) {
+            return Finding.pass(runId, "api-failures", "every API call was answered",
+                    "%d calls".formatted(report.apiCalls()));
+        }
+        return Finding.warning(runId, "api-failures", "API calls failed",
+                "%d of %d calls, by kind: %s".formatted(
+                        report.failedApiCalls(), report.apiCalls(), report.apiFailures()));
+    }
+
     static Finding retries(String runId, RunReport report) {
         if (report.retries() == 0) {
-            return Finding.pass(runId, "retries", "every API call succeeded on its first attempt",
+            return Finding.pass(runId, "retries", "no API call was repeated",
                     "%d calls, 0 retries".formatted(report.apiCalls()));
         }
         return Finding.warning(runId, "retries", "API calls were repeated",
@@ -188,6 +206,19 @@ public interface Diagnostics {
         return Optional.of(Finding.warning(runId, "incomplete",
                 "the run never reached a terminal turn",
                 "%d turns, stopped without ending".formatted(report.turns())));
+    }
+
+    /// A run whose answer was cut off or refused reached its terminal turn like any other, so
+    /// nothing but the stop reason tells it from a finished one.
+    static Optional<Finding> unfinishedAnswer(String runId, RunReport report) {
+        var evidence = "%d turns, the last one stopped with %s".formatted(report.turns(), report.stopReason());
+        return switch (report.stopReason()) {
+            case "max_tokens", "model_context_window_exceeded" -> Optional.of(
+                    Finding.warning(runId, "truncated", "the answer was cut off", evidence));
+            case "refusal" -> Optional.of(
+                    Finding.warning(runId, "refused", "the model refused to answer", evidence));
+            default -> Optional.empty();
+        };
     }
 
     /// Reported on the child, never rolled into the parent: a delegated run is its own run, and

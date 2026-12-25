@@ -57,6 +57,9 @@
 /// - R7.2 — The BC shall write no gap report to the improvements backlog before the dream is adopted.
 /// - R7.3 — The BC shall name in a gap report every run whose transcript showed the mistake. _(why: a reader who wants to verify a gap has to find the conversations it was read from)_
 /// - R7.4 — If a transcript names no session, then the BC shall count its run as a session of its own. _(why: transcripts outlive the version that wrote them)_
+/// - R7.5 — Where the transcripts name a harness, the BC shall hand the model the instructions, the tool definitions and the skills of the harness that the most recent of them names. _(why: what instructions fail to say shows only next to what they say, and a gap that a later version closed is none)_
+/// - R7.6 — If the text of that harness is not kept, then the BC shall dream without it.
+/// - R7.7 — The BC shall hand the model, with every transcript, why its run ended and, where the run was rated, the rating and its reason. _(why: a run that failed its task points to a gap, a run that lost its connection does not)_
 ///
 /// ### R8: Adopt a dream
 /// - R8.1 — When adoption is requested, the BC shall make the waiting candidate store the memory store that later sessions read.

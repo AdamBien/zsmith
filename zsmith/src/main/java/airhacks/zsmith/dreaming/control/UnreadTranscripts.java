@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
 
@@ -49,6 +50,16 @@ public record UnreadTranscripts(TranscriptLog transcripts, HtmlStore marks) {
             Log.warning("skipping unreadable transcript " + runId + ": " + e.getMessage());
             return Optional.empty();
         }
+    }
+
+    /// What the agent was instructed by when the newest of these transcripts was written, the
+    /// newest first. The older ones are not consulted: a dream proposes gaps to close now.
+    public Optional<Map<String, String>> latestHarness(List<Transcript> newestFirst) {
+        return newestFirst.stream()
+                .map(Transcript::harness)
+                .filter(harness -> !harness.isBlank())
+                .findFirst()
+                .flatMap(this.transcripts::harness);
     }
 
     public void markRead(List<String> runIds) {

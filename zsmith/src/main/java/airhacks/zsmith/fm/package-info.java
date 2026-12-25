@@ -49,6 +49,7 @@
 /// ### R5: Record the call
 /// - R5.1 — When a call to the model completes, the BC shall record it with the run id, turn and depth it ran under, the model, the input and output tokens and the stop reason.
 /// - R5.2 — When a call to the model completes, the BC shall add its tokens to the tally of the run it ran under.
+/// - R5.3 — If a call to the model fails, then the BC shall record it with the HTTP status of the answer, where one arrived, and the type of the failure. _(why: a run that died of its one call would otherwise be recorded as one that made none)_
 ///
 /// ## Entities
 /// - Availability, FmAPICallEvent

@@ -83,6 +83,12 @@ public @interface Requirement {
         R7_3("R7.3", "The BC shall name in a gap report every run whose transcript showed the mistake."),
         /// If a transcript names no session, then the BC shall count its run as a session of its own.
         R7_4("R7.4", "If a transcript names no session, then the BC shall count its run as a session of its own."),
+        /// Where the transcripts name a harness, the BC shall hand the model the instructions, the tool definitions and the skills of the harness that the most recent of them names.
+        R7_5("R7.5", "Where the transcripts name a harness, the BC shall hand the model the instructions, the tool definitions and the skills of the harness that the most recent of them names."),
+        /// If the text of that harness is not kept, then the BC shall dream without it.
+        R7_6("R7.6", "If the text of that harness is not kept, then the BC shall dream without it."),
+        /// The BC shall hand the model, with every transcript, why its run ended and, where the run was rated, the rating and its reason.
+        R7_7("R7.7", "The BC shall hand the model, with every transcript, why its run ended and, where the run was rated, the rating and its reason."),
 
         /// When adoption is requested, the BC shall make the waiting candidate store the memory store that later sessions read.
         R8_1("R8.1", "When adoption is requested, the BC shall make the waiting candidate store the memory store that later sessions read."),

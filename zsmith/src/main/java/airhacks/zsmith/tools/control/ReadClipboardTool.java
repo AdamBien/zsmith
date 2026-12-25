@@ -23,7 +23,7 @@ public interface ReadClipboardTool {
             }
             return "Clipboard is empty or does not contain text";
         } catch (Exception e) {
-            return "Error reading clipboard: " + e.getMessage();
+            return "Error: Could not read clipboard: " + e.getMessage();
         }
     }
 }

@@ -15,6 +15,7 @@ void main() {
     multipleToolResultsInOneMessage();
     isErrorPrefix();
     multiToolCallResponse();
+    finishReasons();
     emptyArgumentsString();
     malformedArgumentsString();
     missingArgumentsField();
@@ -116,6 +117,19 @@ void isErrorPrefix() {
     var payload = OpenAI.translateRequest(null, messages, null, 0.5f);
     var content = payload.getJSONArray("messages").getJSONObject(0).getString("content");
     assert "ERROR: division by zero".equals(content) : "expected ERROR prefix, got: " + content;
+}
+
+/// An answer cut off or withheld must not read as a finished one.
+void finishReasons() {
+    var expected = java.util.Map.of("stop", "end_turn", "length", "max_tokens", "content_filter", "refusal");
+    expected.forEach((finishReason, stopReason) -> {
+        var response = new JSONObject().put("choices", new JSONArray().put(new JSONObject()
+                .put("message", new JSONObject().put("role", "assistant").put("content", "partial"))
+                .put("finish_reason", finishReason)));
+        var translated = OpenAI.translateResponse(response).getString("stop_reason");
+        assert stopReason.equals(translated)
+                : "expected %s for %s but got: %s".formatted(stopReason, finishReason, translated);
+    });
 }
 
 void multiToolCallResponse() {

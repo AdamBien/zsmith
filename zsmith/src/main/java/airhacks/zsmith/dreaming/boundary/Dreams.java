@@ -5,6 +5,7 @@ import static airhacks.zsmith.dreaming.Requirement.Rn.*;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 
@@ -71,20 +72,21 @@ public class Dreams {
     }
 
     @Requirement({ R1_1, R1_2, R1_3, R1_4, R1_5, R1_6, R1_7, R1_8, R2_1, R2_2, R2_3, R2_4, R2_5, R3_1, R5_1, R5_2,
-            R5_3, R5_4, R6_1, R6_2, R6_3, R6_4, R6_5, R7_1, R7_2, R7_3, R7_4 })
+            R5_3, R5_4, R6_1, R6_2, R6_3, R6_4, R6_5, R7_1, R7_2, R7_3, R7_4, R7_5, R7_6, R7_7 })
     public DreamReport dreamAgentMemory(String steering) {
-        var transcripts = new UnreadTranscripts(this.databaseRoot).newest(this.transcriptLimit);
-        return dream(Scope.agent, transcripts, steering);
+        var unread = new UnreadTranscripts(this.databaseRoot);
+        var transcripts = unread.newest(this.transcriptLimit);
+        return dream(Scope.agent, transcripts, unread.latestHarness(transcripts), steering);
     }
 
     @Requirement({ R4_1, R4_2 })
     public DreamReport dreamSharedMemory(String steering) {
-        return dream(Scope.shared, List.of(), steering);
+        return dream(Scope.shared, List.of(), Optional.empty(), steering);
     }
 
     /// Everything is worked out before anything is written, so a failed dream leaves both
     /// the memory store and an earlier waiting candidate as they were.
-    DreamReport dream(Scope scope, List<Transcript> transcripts, String steering) {
+    DreamReport dream(Scope scope, List<Transcript> transcripts, Optional<Map<String, String>> harness, String steering) {
         var startedAt = Instant.now().toString();
         var memories = memoriesOf(scope);
         if (memories.isEmpty() && transcripts.isEmpty()) {
@@ -92,7 +94,7 @@ public class Dreams {
             return DreamReport.nothingToDream(scope, startedAt);
         }
         var sessions = transcripts.stream().collect(Collectors.toMap(Transcript::runId, Transcript::sessionOrRun));
-        var answer = ask(Prompt.instructions(scope, steering), Prompt.material(memories, transcripts));
+        var answer = ask(Prompt.instructions(scope, steering), Prompt.material(memories, transcripts, harness));
         var candidate = new Reorganization(memories, sessions, scope, startedAt).apply(answer);
         var report = candidate.report();
         if (!report.hasCandidate()) {

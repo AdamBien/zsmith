@@ -36,10 +36,10 @@ void main() throws IOException {
         var nopermResult = tool.execute(input(noperm));
         assert nopermResult.contains("Script not executable") : "R16.2 — expected 'Script not executable' but got: " + nopermResult;
 
-        // R16.3 — If a process exits non-zero, then the BC shall return its output together with the exit code.
+        // R16.3 — If a process exits non-zero, then the BC shall return the exit code followed by its output.
         var fail = createScript(tempDir, "fail.sh", "#!/bin/sh\necho partial\nexit 1");
         var failResult = tool.execute(input(fail));
-        assert failResult.contains("partial") : "R16.3 — expected 'partial' in output but got: " + failResult;
+        assert failResult.endsWith("partial") : "R16.3 — expected 'partial' in output but got: " + failResult;
         assert failResult.contains("exited with code 1") : "R16.3 — expected 'exited with code 1' but got: " + failResult;
     } finally {
         try (var walk = Files.walk(tempDir)) {

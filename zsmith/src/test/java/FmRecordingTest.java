@@ -23,7 +23,7 @@ import airhacks.zsmith.json.JSONObject;
 import airhacks.zsmith.llm.entity.ToolChoice;
 import airhacks.zsmith.telemetry.boundary.RunTally;
 
-/// Traces fm spec R5.1, R5.2 — see src/main/java/airhacks/zsmith/fm/package-info.java
+/// Traces fm spec R5.1, R5.2, R5.3 — see src/main/java/airhacks/zsmith/fm/package-info.java
 /// The `fm` command is src/test/java/fm/FakeFm.java; it logs how it was launched and every turn it receives.
 
 void main() throws Exception {
@@ -32,12 +32,14 @@ void main() throws Exception {
     var fm = Fm.of(fakeFm(log), Duration.ofSeconds(10));
     var correlation = Correlation.start(Correlation.NONE.deeper()).atIteration(2);
     var latch = new CountDownLatch(1);
+    var failed = new CountDownLatch(2);
     var recorded = new AtomicReference<RecordedEvent>();
     try (var stream = new RecordingStream()) {
         stream.enable(FmAPICallEvent.NAME);
         stream.onEvent(FmAPICallEvent.NAME, event -> {
             recorded.set(event);
             latch.countDown();
+            failed.countDown();
         });
         stream.startAsync();
         Thread.sleep(1_000);
@@ -61,6 +63,20 @@ void main() throws Exception {
         var tally = RunTally.runningTokens(correlation.runId());
         assert tally.input() == 65 && tally.output() == 3
                 : "R5.2 — expected the call's tokens on the run's tally but got: " + tally;
+
+        // R5.3 — If a call to the model fails, then the BC shall record it with the HTTP status of the
+        // answer, where one arrived, and the type of the failure.
+        try {
+            ScopedValue.where(Correlations.CURRENT, correlation)
+                    .call(() -> fm.invokeModel(null, user("fail"), null, 0.5f, ToolChoice.auto));
+            assert false : "R5.3 — the failing call must fail the turn";
+        } catch (IllegalStateException expected) {
+        }
+        assert failed.await(10, TimeUnit.SECONDS) : "R5.3 — expected the failed call recorded but no event arrived";
+        var failure = recorded.get();
+        assert correlation.runId().equals(failure.getString("runId")) && failure.getInt("statusCode") == 500
+                && "IllegalStateException".equals(failure.getString("errorType"))
+                : "R5.3 — expected run id, status and failure type but recorded: " + failure;
     } finally {
         fm.stopServer();
         RunTally.discard(correlation.runId());

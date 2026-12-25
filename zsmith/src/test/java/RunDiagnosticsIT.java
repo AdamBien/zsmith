@@ -1,16 +1,22 @@
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
 
 import jdk.jfr.Recording;
+import jdk.jfr.consumer.RecordingFile;
 
 import airhacks.zsmith.agent.entity.AgentTurnEvent;
 import airhacks.zsmith.claude.entity.ClaudeAPICallEvent;
 import airhacks.zsmith.diagnostics.boundary.RunDiagnostics;
+import airhacks.zsmith.diagnostics.control.CallTimeline;
 import airhacks.zsmith.diagnostics.entity.Finding;
+import airhacks.zsmith.fm.entity.FmAPICallEvent;
+import airhacks.zsmith.lightmetal.entity.LightMetalAPICallEvent;
+import airhacks.zsmith.openai.entity.OpenAIAPICallEvent;
 import airhacks.zsmith.tools.entity.ToolInvocationEvent;
 
-/// Traces diagnostics spec R1.1, R1.4 and R1.5 — see
+/// Traces diagnostics spec R1.1, R1.4, R1.5 and R2.2 — see
 /// src/main/java/airhacks/zsmith/diagnostics/package-info.java
 ///
 /// Scores a written recording rather than hand-built timelines: the rules themselves are stated in
@@ -26,9 +32,33 @@ void main() throws Exception {
         foldsAbsentFieldsAsZero(findings);
         excludesEventsWithoutARun(findings);
         reportsTheSameFindingsAsText(recording, findings);
+        ordersTheCallsOfEveryProvider(recording);
     } finally {
         Files.deleteIfExists(recording);
     }
+}
+
+// R2.2 — the spacing of a run's calls can only be judged when the timeline holds them, whichever
+// provider they went to.
+void ordersTheCallsOfEveryProvider(Path recording) throws Exception {
+    var providers = Set.of(ClaudeAPICallEvent.NAME, OpenAIAPICallEvent.NAME, LightMetalAPICallEvent.NAME,
+            FmAPICallEvent.NAME);
+    if (!CallTimeline.eventNames().containsAll(providers))
+        throw new AssertionError("R2.2 — expected the calls of every provider read, got: " + CallTimeline.eventNames());
+
+    try (var recorded = new Recording()) {
+        recorded.start();
+        var event = new FmAPICallEvent();
+        event.begin();
+        event.runId = "on-device";
+        event.commit();
+        recorded.stop();
+        recorded.dump(recording);
+    }
+    var timeline = new CallTimeline();
+    RecordingFile.readAllEvents(recording).forEach(timeline);
+    if (timeline.timelines().get("on-device").calls().size() != 1)
+        throw new AssertionError("R2.2 — a call to the on-device model belongs on the timeline: " + timeline.timelines());
 }
 
 Path write(Path file) throws Exception {

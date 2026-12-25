@@ -62,6 +62,7 @@
 /// - R2.2 — The BC shall report each handler's configured permission, and shall report confirmation as required when none is configured. _(why: an unconfigured tool must never run unattended, so the safe value is the absent one)_
 /// - R2.3 — The BC shall report whether a handler may run concurrently with others.
 /// - R2.4 — When a record tool is registered, the BC shall derive its name from the class name in snake case.
+/// - R2.5 — If a handler reports a failure as text, then the BC shall open that text with `Error:`. _(why: the text is all a caller gets, and a failure worded or placed differently is recorded as a success)_
 ///
 /// ### R3: Confine file access to the sandbox root
 /// - R3.1 — When a sandboxed operation receives a relative path below the sandbox root, the BC shall resolve it against that root.
@@ -144,7 +145,7 @@
 /// ### R16: Execute a process
 /// - R16.1 — When an executable script is named, the BC shall run it and return its combined output.
 /// - R16.2 — If the named script is absent or not executable, then the BC shall refuse to run it.
-/// - R16.3 — If a process exits non-zero, then the BC shall return its output together with the exit code.
+/// - R16.3 — If a process exits non-zero, then the BC shall return the exit code followed by its output.
 /// - R16.4 — If a process outlives its timeout, then the BC shall terminate it and report the timeout. _(why: an unbounded child process hangs the agent loop with no diagnostic)_
 /// - R16.5 — Where a launch command is configured, the BC shall expose it as a named handler taking arguments.
 ///

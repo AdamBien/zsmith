@@ -11,6 +11,7 @@ import airhacks.zsmith.json.JSONObject;
 import airhacks.zsmith.Concern;
 import airhacks.zsmith.configuration.control.ZCfg;
 import airhacks.zsmith.correlation.control.Correlations;
+import airhacks.zsmith.errors.control.Errors;
 import airhacks.zsmith.telemetry.boundary.RunTally;
 import airhacks.zsmith.telemetry.entity.TokenUsage;
 import airhacks.zsmith.lightmetal.entity.LightMetalAPICallEvent;
@@ -49,24 +50,30 @@ public interface LightMetal {
         event.begin();
         Log.agent("invoking lightmetal model: " + event.model);
 
-        var chat = ChatHolder.lookup();
-        if (chat == null) {
-            throw new IllegalStateException(
-                    "no UnaryOperator<String> service found — add lightmetal.jar to the classpath "
-                            + "(see https://github.com/AdamBien/lightmetal)");
+        try {
+            var chat = ChatHolder.lookup();
+            if (chat == null) {
+                throw new IllegalStateException(
+                        "no UnaryOperator<String> service found — add lightmetal.jar to the classpath "
+                                + "(see https://github.com/AdamBien/lightmetal)");
+            }
+            var answer = chat.apply(payloadString);
+            var response = new JSONObject(answer);
+            event.model = response.optString("model", event.model);
+            populateUsage(event, response);
+            logTokens(event);
+            RunTally.tally(correlation.runId(), new TokenUsage(event.inputTokens, event.outputTokens, 0, 0));
+            Log.response(answer);
+            Log.llm("<< " + answer);
+            return response;
+        } catch (RuntimeException e) {
+            event.errorType = Errors.kind(e);
+            throw e;
+        } finally {
+            if (event.shouldCommit()) {
+                event.commit();
+            }
         }
-        var answer = chat.apply(payloadString);
-        var response = new JSONObject(answer);
-        event.model = response.optString("model", event.model);
-        populateUsage(event, response);
-        logTokens(event);
-        RunTally.tally(correlation.runId(), new TokenUsage(event.inputTokens, event.outputTokens, 0, 0));
-        if (event.shouldCommit()) {
-            event.commit();
-        }
-        Log.response(answer);
-        Log.llm("<< " + answer);
-        return response;
     }
 
     static JSONObject invoke(String system, String user, float temperature) {

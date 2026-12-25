@@ -53,12 +53,12 @@ public interface LaunchAppTool {
 
             if (!completed) {
                 process.destroyForcibly();
-                return output + "\nError: Command timed out after %ds".formatted(timeoutSeconds);
+                return "Error: Command timed out after %ds\n%s".formatted(timeoutSeconds, output).strip();
             }
 
             var exitCode = process.exitValue();
             if (exitCode != 0) {
-                return output + "\nError: Command exited with code %d".formatted(exitCode);
+                return "Error: Command exited with code %d\n%s".formatted(exitCode, output).strip();
             }
 
             return output.strip();

@@ -12,6 +12,7 @@ import jdk.jfr.consumer.RecordingStream;
 import airhacks.zsmith.agent.entity.AgentTurnEvent;
 import airhacks.zsmith.agent.entity.SubAgentDispatchEvent;
 import airhacks.zsmith.claude.entity.ClaudeAPICallEvent;
+import airhacks.zsmith.fm.entity.FmAPICallEvent;
 import airhacks.zsmith.lightmetal.entity.LightMetalAPICallEvent;
 import airhacks.zsmith.openai.entity.OpenAIAPICallEvent;
 import airhacks.zsmith.telemetry.control.RunAggregator;
@@ -34,6 +35,7 @@ public class EventLog implements AutoCloseable {
             ClaudeAPICallEvent.NAME,
             OpenAIAPICallEvent.NAME,
             LightMetalAPICallEvent.NAME,
+            FmAPICallEvent.NAME,
             SubAgentDispatchEvent.NAME);
 
     private final EventStream stream;

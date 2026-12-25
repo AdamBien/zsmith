@@ -19,13 +19,14 @@ import airhacks.zsmith.json.JSONObject;
 import airhacks.zsmith.transcripts.boundary.TranscriptLog;
 import airhacks.zsmith.tools.boundary.Tool;
 
-/// Traces agent spec R2.10 — see src/main/java/airhacks/zsmith/agent/package-info.java
+/// Traces agent spec R2.10 and R2.25 — see src/main/java/airhacks/zsmith/agent/package-info.java
 ///
 /// The claim check has two halves and each is useless alone: the events carry the run id, the
 /// transcript carries the content. This asserts the join actually holds — that the conversation
 /// lands under the very id the run's turns announced, not merely that something was written.
 
 static final String AGENT = "transcript-agent";
+static final String ENDING = "end with ";
 static final AtomicInteger SERVED = new AtomicInteger();
 
 static final List<String> SCRIPT = List.of(
@@ -45,6 +46,7 @@ void main() throws Exception {
     configureStubbedLLM(server.getAddress().getPort());
     try {
         storesTheConversationUnderTheRunIdentifier();
+        namesWhyTheLoopEnded();
     } finally {
         server.stop(0);
         System.setProperty("user.home", originalHome);
@@ -91,13 +93,40 @@ void storesTheConversationUnderTheRunIdentifier() throws Exception {
                 + transcript.conversation());
 }
 
+// R2.25 — Where transcript storage is enabled, the BC shall name on the transcript why the loop ended:
+// the stop reason of the last response, `max_iterations` when the iteration limit was reached, or
+// `error` when the loop failed.
+void namesWhyTheLoopEnded() {
+    for (var expected : List.of("refusal", "max_iterations", "error")) {
+        var agent = "ends-with-" + expected.replace('_', '-');
+        new Agent(agent, "prompt").withTools(Tool.of("echo", "Answers with a fixed token", _ -> "ok"))
+                .withMaxIterations(2)
+                .chat(ENDING + expected);
+        var log = TranscriptLog.forAgent(agent);
+        var outcome = log.read(log.runIds().getFirst()).orElseThrow().outcome();
+        if (!expected.equals(outcome))
+            throw new AssertionError("R2.25 — expected the outcome %s but got %s".formatted(expected, outcome));
+    }
+}
+
 void handle(HttpExchange exchange) throws IOException {
-    exchange.getRequestBody().readAllBytes();
+    var request = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+    if (request.contains(ENDING)) {
+        var status = request.contains(ENDING + "error") ? 500 : 200;
+        answer(exchange, status, request.contains(ENDING + "refusal")
+                ? endTurn("no").replace("end_turn", "refusal")
+                : toolUse("toolu_1", "echo"));
+        return;
+    }
     var index = SERVED.getAndIncrement();
     var body = index < SCRIPT.size() ? SCRIPT.get(index) : endTurn("exhausted");
+    answer(exchange, 200, body);
+}
+
+void answer(HttpExchange exchange, int status, String body) throws IOException {
     var bytes = body.getBytes(StandardCharsets.UTF_8);
     exchange.getResponseHeaders().set("Content-Type", "application/json");
-    exchange.sendResponseHeaders(200, bytes.length);
+    exchange.sendResponseHeaders(status, bytes.length);
     try (var out = exchange.getResponseBody()) {
         out.write(bytes);
     }

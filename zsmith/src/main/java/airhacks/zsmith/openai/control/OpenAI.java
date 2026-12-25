@@ -13,6 +13,7 @@ import airhacks.zsmith.json.JSONObject;
 import airhacks.zsmith.configuration.control.HttpTimeouts;
 import airhacks.zsmith.configuration.control.ZCfg;
 import airhacks.zsmith.correlation.control.Correlations;
+import airhacks.zsmith.errors.control.Errors;
 import airhacks.zsmith.telemetry.boundary.RunTally;
 import airhacks.zsmith.telemetry.entity.TokenUsage;
 import airhacks.zsmith.llm.entity.ToolChoice;
@@ -54,29 +55,35 @@ public interface OpenAI {
         var correlation = Correlations.current();
         var event = OpenAIAPICallEvent.of(correlation, model());
         event.begin();
-        var response = send(payloadString);
-        event.statusCode = response.statusCode();
+        try {
+            var response = send(payloadString);
+            event.statusCode = response.statusCode();
 
-        if (response.statusCode() != 200) {
-            var message = extractErrorMessage(response.body());
-            throw new IllegalStateException(
-                "openai API error %d: %s".formatted(response.statusCode(), message));
+            if (response.statusCode() != 200) {
+                var message = extractErrorMessage(response.body());
+                throw new IllegalStateException(
+                    "openai API error %d: %s".formatted(response.statusCode(), message));
+            }
+
+            var openaiResponse = new JSONObject(response.body());
+            populateUsage(event, openaiResponse);
+            var anthropicResponse = translateResponse(openaiResponse);
+            event.stopReason = anthropicResponse.optString("stop_reason", null);
+            logTokens(event);
+            RunTally.tally(correlation.runId(), new TokenUsage(event.inputTokens, event.outputTokens, 0, 0));
+
+            var anthropicString = anthropicResponse.toString();
+            Log.response(anthropicString);
+            Log.llm("<< " + anthropicString);
+            return anthropicResponse;
+        } catch (RuntimeException e) {
+            event.errorType = Errors.kind(e);
+            throw e;
+        } finally {
+            if (event.shouldCommit()) {
+                event.commit();
+            }
         }
-
-        var openaiResponse = new JSONObject(response.body());
-        populateUsage(event, openaiResponse);
-        var anthropicResponse = translateResponse(openaiResponse);
-        event.stopReason = anthropicResponse.optString("stop_reason", null);
-        logTokens(event);
-        RunTally.tally(correlation.runId(), new TokenUsage(event.inputTokens, event.outputTokens, 0, 0));
-        if (event.shouldCommit()) {
-            event.commit();
-        }
-
-        var anthropicString = anthropicResponse.toString();
-        Log.response(anthropicString);
-        Log.llm("<< " + anthropicString);
-        return anthropicResponse;
     }
 
     static JSONObject translateRequest(String system, JSONArray messages, JSONArray tools, float temperature) {
@@ -193,7 +200,6 @@ public interface OpenAI {
         }
         var choice = choices.getJSONObject(0);
         var message = choice.getJSONObject("message");
-        var finishReason = choice.optString("finish_reason", "stop");
 
         var contentBlocks = new JSONArray();
         var text = message.optString("content", "");
@@ -213,15 +219,31 @@ public interface OpenAI {
             }
         }
 
-        var stopReason = "tool_calls".equals(finishReason) ? "tool_use" : "end_turn";
         var anthropicResponse = new JSONObject()
                 .put("content", contentBlocks)
-                .put("stop_reason", stopReason);
+                .put("stop_reason", stopReason(openaiResponse));
         var model = openaiResponse.optString("model", "");
         if (!model.isBlank()) {
             anthropicResponse.put("model", model);
         }
         return anthropicResponse;
+    }
+
+    /// Why the model stopped, in the vocabulary of the Anthropic Messages API the rest of the
+    /// framework reads. An answer cut off or withheld has to stay recognizable as one: it is text
+    /// like any other, and only the stop reason tells it from a finished answer. `null` when the
+    /// response carries no answer that could have stopped.
+    static String stopReason(JSONObject openaiResponse) {
+        var choices = openaiResponse.optJSONArray("choices");
+        if (choices == null || choices.isEmpty()) {
+            return null;
+        }
+        return switch (choices.getJSONObject(0).optString("finish_reason", "stop")) {
+            case "tool_calls" -> "tool_use";
+            case "length" -> "max_tokens";
+            case "content_filter" -> "refusal";
+            default -> "end_turn";
+        };
     }
 
     static JSONObject parseArgs(String arguments) {

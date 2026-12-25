@@ -33,7 +33,12 @@ public class OpenAIAPICallEvent extends Event {
     public String model;
 
     @Label("HTTP Status")
+    @Description("0 when no response arrived at all")
     public int statusCode;
+
+    @Label("Error Type")
+    @Description("Simple name of the failure that ended the call without a usable answer, blank otherwise")
+    public String errorType;
 
     @Label("Stop Reason")
     public String stopReason;

@@ -16,6 +16,7 @@ import airhacks.zsmith.claude.entity.ClaudeAPICallEvent;
 import airhacks.zsmith.diagnostics.entity.Call;
 import airhacks.zsmith.diagnostics.entity.Timeline;
 import airhacks.zsmith.diagnostics.entity.ToolCall;
+import airhacks.zsmith.fm.entity.FmAPICallEvent;
 import airhacks.zsmith.lightmetal.entity.LightMetalAPICallEvent;
 import airhacks.zsmith.openai.entity.OpenAIAPICallEvent;
 import airhacks.zsmith.tools.entity.ToolInvocationEvent;
@@ -39,7 +40,8 @@ public class CallTimeline implements Consumer<RecordedEvent> {
             ToolInvocationEvent.NAME,
             ClaudeAPICallEvent.NAME,
             OpenAIAPICallEvent.NAME,
-            LightMetalAPICallEvent.NAME);
+            LightMetalAPICallEvent.NAME,
+            FmAPICallEvent.NAME);
 
     private final ConcurrentHashMap<String, Trace> traces = new ConcurrentHashMap<>();
 
@@ -59,7 +61,7 @@ public class CallTimeline implements Consumer<RecordedEvent> {
         switch (event.getEventType().getName()) {
             case AgentTurnEvent.NAME -> trace.addTurn(event);
             case ToolInvocationEvent.NAME -> trace.addToolCall(event);
-            case ClaudeAPICallEvent.NAME, OpenAIAPICallEvent.NAME, LightMetalAPICallEvent.NAME ->
+            case ClaudeAPICallEvent.NAME, OpenAIAPICallEvent.NAME, LightMetalAPICallEvent.NAME, FmAPICallEvent.NAME ->
                 trace.addCall(event);
             default -> {
             }

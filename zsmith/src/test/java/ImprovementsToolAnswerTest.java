@@ -17,13 +17,13 @@ void main() throws IOException {
     var cases = List.of(
             new Case(R6_1, "a complete report", List.of(), complete(), "Reported for review.", ""),
             new Case(R6_1, "the same gap again", List.of(complete()), complete(), "Already reported", ""),
-            new Case(R6_1, "a report without a trigger", List.of(), complete().put("trigger", ""), "Not recorded: ",
+            new Case(R6_1, "a report without a trigger", List.of(), complete().put("trigger", ""), "Error: Not recorded: ",
                     "trigger"),
-            new Case(R6_1, "a report without an artifact kind", List.of(), withoutArtifact(), "Not recorded: ",
+            new Case(R6_1, "a report without an artifact kind", List.of(), withoutArtifact(), "Error: Not recorded: ",
                     "prompt, skill, tool"),
             new Case(R6_1, "a report about an unknown artifact kind", List.of(), complete().put("artifact", "agent"),
-                    "Not recorded: ", "prompt, skill, tool"),
-            new Case(R6_1, "a skill report without a name", List.of(), complete().put("name", ""), "Not recorded: ",
+                    "Error: Not recorded: ", "prompt, skill, tool"),
+            new Case(R6_1, "a skill report without a name", List.of(), complete().put("name", ""), "Error: Not recorded: ",
                     "name the skill"));
 
     var base = Files.createTempDirectory("zunit-improvements-answer");

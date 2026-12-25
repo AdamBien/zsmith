@@ -10,6 +10,7 @@
 /// - `serve-http` — expose chat over per-session HTTP
 /// - `serve-agentcore` — expose per-session chat through the AWS AgentCore runtime contract
 /// - `chat` — run the reasoning loop for a user message and return the final answer
+/// - `converse` — run the reasoning loop for a user message and return the final answer with the reason the loop ended
 /// - `act` — run the reasoning loop without a user message
 /// - `rate-run` — record whether the latest run did its task
 /// - `clear-memory` — discard the conversation history
@@ -46,6 +47,7 @@
 /// - R2.22 — Where transcript storage is enabled and a delegating run started the conversation, the BC shall name the delegating run on the transcript. _(why: a recording may be off or lost, and a transcript of a child is a task out of nowhere without the run that set it)_
 /// - R2.23 — The BC shall give every run of one conversation the same session identifier, which is the run identifier of the run that opened the conversation. _(why: every run stores the whole conversation so far, so without it one exchange reads like several)_
 /// - R2.24 — The BC shall record the session identifier on every turn and, where transcript storage is enabled, on the transcript.
+/// - R2.25 — Where transcript storage is enabled, the BC shall name on the transcript why the loop ended: the stop reason of the last response, `max_iterations` when the iteration limit was reached, or `error` when the loop failed. _(why: a dropped connection read as a reached limit blames the instructions for the network)_
 ///
 /// ### R3: Execute tools
 /// - R3.1 — If a requested tool is not registered, then the BC shall answer the request with an error result.
@@ -56,6 +58,7 @@
 /// - R3.6 — When a tool is executed, the BC shall record the run, the iteration, and the requesting tool-use identifier on the invocation event, and the failure type when the tool throws. _(why: an outcome of error says a run went wrong, not in what way)_
 /// - R3.7 — When a tool is executed concurrently, the BC shall make the run identifier available to what the tool itself invokes. _(why: a scoped binding does not cross an executor, so nested memory, LLM and sub-agent events would leave the run)_
 /// - R3.8 — While parallel-capable tools of a turn are running, the BC shall run the turn's sequential tools, and shall return the turn's results once both are done. _(why: a question to the user asked beside a delegation would otherwise wait for the sub-agent, adding the time the user takes to the time the sub-agent took)_
+/// - R3.9 — When a tool returns a text that opens with `Error:`, the BC shall record the invocation as `reported_error` and hand the text to the LLM as the tool returned it. _(why: most tools report a missing file or an unreachable host as text, and an invocation recorded as success hides the most frequent failures there are)_
 ///
 /// ### R4: Equip capabilities
 /// - R4.1 — When a tool is registered, the BC shall expose its definition to the LLM on every invocation.
@@ -84,6 +87,8 @@
 /// - R8.5 — When a delegation completes, the BC shall return everything the child wrote during it, in order, closed by its answer where the answer is not already recorded. _(why: a child that writes its result in the same turn as a tool call considers it delivered, and its closing turn is only a recap)_
 /// - R8.6 — While a child agent has never completed a delegation in this installation, the BC shall run delegations to it sequentially, and once one has completed, the BC shall run them in parallel where the delegation permits it. _(why: a first run asks the user to confirm tool permissions, and confirmations from several children at once interleave on the console)_
 /// - R8.7 — The BC shall emit an observable dispatch event for every delegation, carrying the delegating run, the child, the depth, the mode, and the outcome.
+/// - R8.8 — If the child's loop ends without a finished answer, then the BC shall record why it ended as the outcome of the dispatch: `error`, `max_iterations`, or the stop reason of an answer that was cut off or refused. _(why: every one of these endings reaches the parent as text, so a dispatch that only knows whether text came back reports success for all of them)_
+/// - R8.9 — If the child's conversation fails, then the BC shall not count the delegation as completed. _(why: a child that failed before its first tool call has not asked for any permission yet, and running several of them at once is what R8.6 prevents)_
 ///
 /// ### R9: Rate a run
 /// - R9.1 — When a run is rated, the BC shall emit an observable rating event with the agent, the identifier of the agent's latest run, and whether that run succeeded. _(why: a model that stops on its own reports the same for a right and a wrong answer, so only the caller can say which it was)_
@@ -96,6 +101,7 @@
 /// ## Entities
 /// - AgentDefaults — configurable fallbacks for name, system prompt, iteration limit, temperature
 /// - AgentTurnEvent — observable record of one loop iteration, carrying the run it belongs to
+/// - Answer — what one conversation loop came back with: its text and why the loop ended
 /// - Harness — everything around the model that decides how a run plays out, identified by its content
 /// - HarnessEvent — observable record of the harness one run ran on, as hashes
 /// - RatingEvent — observable record of whether one run did its task

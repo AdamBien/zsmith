@@ -11,7 +11,7 @@ import airhacks.zsmith.diagnostics.entity.ToolCall;
 import airhacks.zsmith.telemetry.entity.RunReport;
 import airhacks.zsmith.telemetry.entity.TokenUsage;
 
-/// Traces diagnostics spec R1.2, R2.1–R2.8 — see
+/// Traces diagnostics spec R1.2, R2.1–R2.12 — see
 /// src/main/java/airhacks/zsmith/diagnostics/package-info.java
 ///
 /// Drives the rules directly instead of through a recording: an expiry is a sixteen-minute gap
@@ -40,6 +40,9 @@ void main() {
     reportsRetriesAndFailures();
     reportsAnIncompleteRun();
     reportsADelegatedRunAgainstItself();
+    reportsFailedCallsApartFromRetries();
+    doesNotPassCallsNobodyRecorded();
+    reportsAnUnfinishedAnswer();
 }
 
 // R2.1 — a call that read nothing from cache and wrote a significant prefix, and was not the
@@ -233,7 +236,7 @@ void passesAHealthyRun() {
 // R2.6 — retries and tool failures, keyed by what went wrong when there were any.
 void reportsRetriesAndFailures() {
     var report = new RunReport("parent", "airhacksfm", 0, 4, 3, 2, Map.of("denied", 1, "IOException", 1),
-            0, 4, 1, TokenUsage.NONE, true);
+            0, 4, 1, Map.of(), TokenUsage.NONE, true, "end_turn");
     var findings = diagnose(timeline("parent", 0, calls(call(0, NOON, 10, 0)), List.of(), 0, 0), report);
     if (of("retries", findings).severity() != Finding.Severity.WARNING)
         throw new AssertionError("R2.6 — a retried call is a warning: " + findings);
@@ -244,7 +247,7 @@ void reportsRetriesAndFailures() {
 
 // R2.7 — a run that never reached a terminal turn.
 void reportsAnIncompleteRun() {
-    var report = new RunReport("parent", "airhacksfm", 0, 40, 0, 0, Map.of(), 0, 40, 0, TokenUsage.NONE, false);
+    var report = new RunReport("parent", "airhacksfm", 0, 40, 0, 0, Map.of(), 0, 40, 0, Map.of(), TokenUsage.NONE, false, "");
     var findings = diagnose(timeline("parent", 0, calls(call(0, NOON, 10, 0)), List.of(), 0, 0), report);
     if (of("incomplete", findings).severity() != Finding.Severity.WARNING)
         throw new AssertionError("R2.7 — an unterminated run is a warning: " + findings);
@@ -263,6 +266,60 @@ void reportsADelegatedRunAgainstItself() {
     if (diagnose(parent, report("parent", 18, 0)).stream()
             .anyMatch(finding -> "subagent-cost".equals(finding.kind())))
         throw new AssertionError("R2.8 — a parent must not carry its children's cost");
+}
+
+// R2.10 — The BC shall report a run's failed API calls, keyed by what went wrong when there were
+// any, apart from its retries.
+void reportsFailedCallsApartFromRetries() {
+    var report = new RunReport("parent", "airhacksfm", 0, 1, 0, 0, Map.of(), 0, 1, 0, Map.of("http_500", 1),
+            TokenUsage.NONE, false, "");
+    var findings = diagnose(timeline("parent", 0, calls(call(0, NOON, 0, 0)), List.of(), 0, 0), report);
+    var failures = of("api-failures", findings);
+    if (failures.severity() != Finding.Severity.WARNING || !failures.evidence().contains("http_500"))
+        throw new AssertionError("R2.10 — a failed call is a warning naming what went wrong: " + failures);
+    if (findings.stream().anyMatch(finding -> finding.severity() == Finding.Severity.PASS
+            && finding.summary().contains("succeeded")))
+        throw new AssertionError("R2.10 — no finding may claim that the calls succeeded: " + findings);
+
+    var answered = of("api-failures", diagnose(
+            timeline("parent", 0, calls(call(0, NOON, 10, 0)), List.of(), 0, 0), report("parent", 3, 2)));
+    if (answered.severity() != Finding.Severity.PASS)
+        throw new AssertionError("R2.10 — answered calls pass: " + answered);
+}
+
+// R2.11 — If the recording carries no API call of a run, then the BC shall say so rather than
+// pass its API calls.
+void doesNotPassCallsNobodyRecorded() {
+    var report = new RunReport("parent", "airhacksfm", 0, 3, 0, 0, Map.of(), 0, 0, 0, Map.of(),
+            TokenUsage.NONE, true, "end_turn");
+    var unchecked = of("api-failures", diagnose(timeline("parent", 0, List.of(), List.of(), 0, 0), report));
+    if (unchecked.severity() == Finding.Severity.PASS || !unchecked.evidence().contains("3 turns, 0 calls"))
+        throw new AssertionError("R2.11 — calls nobody recorded were not checked: " + unchecked);
+}
+
+// R2.12 — If the last answer of a run was cut off or refused, then the BC shall report the run as
+// truncated or refused.
+void reportsAnUnfinishedAnswer() {
+    record Case(String stopReason, String kind) {}
+    for (var c : List.of(new Case("max_tokens", "truncated"),
+            new Case("model_context_window_exceeded", "truncated"),
+            new Case("refusal", "refused"))) {
+        var finding = of(c.kind(), diagnose(oneCall(), endingWith(c.stopReason())));
+        if (finding.severity() != Finding.Severity.WARNING || !finding.evidence().contains(c.stopReason()))
+            throw new AssertionError("R2.12 — expected a warning naming %s but got: %s".formatted(c.stopReason(), finding));
+    }
+    if (diagnose(oneCall(), endingWith("end_turn")).stream()
+            .anyMatch(finding -> List.of("truncated", "refused").contains(finding.kind())))
+        throw new AssertionError("R2.12 — a finished answer is neither cut off nor refused");
+}
+
+Timeline oneCall() {
+    return timeline("parent", 0, calls(call(0, NOON, 10, 0)), List.of(), 0, 0);
+}
+
+RunReport endingWith(String stopReason) {
+    return new RunReport("parent", "airhacksfm", 0, 1, 0, 0, Map.of(), 0, 1, 0, Map.of(), TokenUsage.NONE, true,
+            stopReason);
 }
 
 List<Finding> diagnose(Timeline timeline, RunReport report) {
@@ -299,6 +356,6 @@ Call call(int iteration, Instant started, int cacheRead, int cacheCreation, Dura
 }
 
 RunReport report(String runId, int turns, int toolCalls) {
-    return new RunReport(runId, runId + "-agent", 0, turns, toolCalls, 0, Map.of(), 0, turns, 0,
-            new TokenUsage(10, 20, 30, 40), true);
+    return new RunReport(runId, runId + "-agent", 0, turns, toolCalls, 0, Map.of(), 0, turns, 0, Map.of(),
+            new TokenUsage(10, 20, 30, 40), true, "end_turn");
 }

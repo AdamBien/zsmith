@@ -109,20 +109,32 @@ public class SubAgentTool implements Tool {
                 var conversation = this.subAgent.memory().messages();
                 var opening = conversation.size();
                 var answer = ScopedValue.where(Correlations.CURRENT, correlation.deeper())
-                        .call(() -> this.subAgent.chat(task));
+                        .call(() -> this.subAgent.converse(task));
+                event.outcome = answer.finished() ? "success" : answer.outcome();
+                var delegation = conversation.subList(opening, conversation.size());
+                if (answer.failed()) {
+                    Log.subagent("sub-agent '%s' failed".formatted(this.subAgent.name()));
+                    return failure(answer.text(), replies(delegation, ""));
+                }
                 Log.subagent("sub-agent '%s' completed".formatted(this.subAgent.name()));
                 markFirstRunCompleted();
-                event.outcome = "success";
-                return replies(conversation.subList(opening, conversation.size()), answer);
+                return replies(delegation, answer.text());
             } catch (Exception e) {
                 event.outcome = "error";
-                return "Error: Sub-agent '%s' failed: %s".formatted(this.subAgent.name(), e.getMessage());
+                return failure(e.getMessage(), "");
             }
         } finally {
             if (event.shouldCommit()) {
                 event.commit();
             }
         }
+    }
+
+    /// The failure first, so it reads as one, and after it what the sub-agent wrote before it
+    /// failed: work that was paid for already.
+    String failure(String reason, String written) {
+        var failure = "Error: Sub-agent '%s' failed: %s".formatted(this.subAgent.name(), reason);
+        return written.isBlank() ? failure : failure + "\n\n" + written;
     }
 
     /// Everything the sub-agent wrote during one delegation, in the order it was written,

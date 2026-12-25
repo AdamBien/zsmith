@@ -5,6 +5,7 @@ import java.time.Duration;
 import airhacks.zsmith.configuration.control.HttpTimeouts;
 import airhacks.zsmith.configuration.control.ZCfg;
 import airhacks.zsmith.correlation.control.Correlations;
+import airhacks.zsmith.errors.control.Errors;
 import airhacks.zsmith.fm.control.ChatCompletions;
 import airhacks.zsmith.fm.control.FmCommand;
 import airhacks.zsmith.fm.control.LocalServer;
@@ -59,29 +60,35 @@ public record Fm(FmCommand command, LocalServer server) {
         var event = FmAPICallEvent.of(correlation, model);
         event.begin();
         Log.agent("using fm model: %s".formatted(model));
-        var response = ChatCompletions.send(endpoint, payload);
-        event.statusCode = response.statusCode();
-        if (response.statusCode() != 200) {
-            throw new IllegalStateException("fm server error %d: %s"
-                    .formatted(response.statusCode(), ChatCompletions.errorMessage(response.body())));
-        }
+        try {
+            var response = ChatCompletions.send(endpoint, payload);
+            event.statusCode = response.statusCode();
+            if (response.statusCode() != 200) {
+                throw new IllegalStateException("fm server error %d: %s"
+                        .formatted(response.statusCode(), ChatCompletions.errorMessage(response.body())));
+            }
 
-        var answer = ChatCompletions.answer(new JSONObject(response.body()));
-        var usage = answer.getJSONObject("usage");
-        event.model = answer.optString("model", model);
-        event.stopReason = answer.optString("stop_reason", null);
-        event.inputTokens = usage.getInt("input_tokens");
-        event.outputTokens = usage.getInt("output_tokens");
-        Log.tokens("in=%d out=%d/%d".formatted(event.inputTokens, event.outputTokens, ChatCompletions.maxTokens()));
-        RunTally.tally(correlation.runId(), new TokenUsage(event.inputTokens, event.outputTokens, 0, 0));
-        if (event.shouldCommit()) {
-            event.commit();
-        }
+            var answer = ChatCompletions.answer(new JSONObject(response.body()));
+            var usage = answer.getJSONObject("usage");
+            event.model = answer.optString("model", model);
+            event.stopReason = answer.optString("stop_reason", null);
+            event.inputTokens = usage.getInt("input_tokens");
+            event.outputTokens = usage.getInt("output_tokens");
+            Log.tokens("in=%d out=%d/%d".formatted(event.inputTokens, event.outputTokens, ChatCompletions.maxTokens()));
+            RunTally.tally(correlation.runId(), new TokenUsage(event.inputTokens, event.outputTokens, 0, 0));
 
-        var answered = answer.toString();
-        Log.response(answered);
-        Log.llm("<< " + answered);
-        return answer;
+            var answered = answer.toString();
+            Log.response(answered);
+            Log.llm("<< " + answered);
+            return answer;
+        } catch (RuntimeException e) {
+            event.errorType = Errors.kind(e);
+            throw e;
+        } finally {
+            if (event.shouldCommit()) {
+                event.commit();
+            }
+        }
     }
 
     /// `stop-server` — stop the local server this component started; nothing happens when none runs.

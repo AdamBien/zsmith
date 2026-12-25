@@ -708,6 +708,8 @@ Run it directly:
 - `Tool.of(name, description, schema, fn)`: full form with an explicit input schema (use `Tool.schema(...)` to declare parameters).
 - `Tool.of(name, description, fn)`: short form for parameter-less tools; the input schema defaults to `Tool.emptySchema()`.
 
+A tool that returns a problem as text instead of throwing should open that text with `Error:`. The model reads either; the recording counts the call as failed only with the prefix.
+
 ### JFR Configuration
 
 zsmith emits JDK Flight Recorder events for every run's harness and rating, agent turn, LLM API call, tool invocation, sub-agent dispatch, skill load, and memory access, all under the `zsmith` category.
@@ -733,13 +735,13 @@ Open `calculator.jfr` in JDK Mission Control and filter the event browser by cat
 | `airhacks.zsmith.agent.Turn` | `zsmith / agent` | One iteration of the chat loop with stop reason and tool counts |
 | `airhacks.zsmith.agent.Harness` | `zsmith / agent` | What a run ran on: version, provider, model settings, iteration limit, and hashes of instructions, tools and skills |
 | `airhacks.zsmith.agent.Rating` | `zsmith / agent` | Whether a run did its task, as rated by the script |
-| `airhacks.zsmith.claude.APICall` | `zsmith / claude` | HTTP call to the Anthropic Messages API with token usage and attempt number |
-| `airhacks.zsmith.openai.APICall` | `zsmith / openai` | HTTP call to the OpenAI Chat Completions API with token usage |
+| `airhacks.zsmith.claude.APICall` | `zsmith / claude` | HTTP call to the Anthropic Messages API with token usage, attempt number, and status or failure type |
+| `airhacks.zsmith.openai.APICall` | `zsmith / openai` | HTTP call to the OpenAI Chat Completions API with token usage, and status or failure type |
 | `airhacks.zsmith.lightmetal.APICall` | `zsmith / lightmetal` | In-process GGUF generation call with token usage |
 | `airhacks.zsmith.fm.APICall` | `zsmith / fm` | HTTP call to the local server of the on-device Apple Foundation Model with token usage |
 | `airhacks.zsmith.decider.Decision` | `zsmith / decider` | In-process decision by a Strands Decider model with token usage and elapsed time |
-| `airhacks.zsmith.tools.Invocation` | `zsmith / tools` | Single tool execution with outcome, result size, and failure type |
-| `airhacks.zsmith.agent.Dispatch` | `zsmith / agent` | Delegation to a sub-agent |
+| `airhacks.zsmith.tools.Invocation` | `zsmith / tools` | Single tool execution with outcome (`success`, `error`, `reported_error`, `denied`, `not_available`), result size, and failure type |
+| `airhacks.zsmith.agent.Dispatch` | `zsmith / agent` | Delegation to a sub-agent with outcome: `success`, or why the sub-agent ended without a finished answer |
 | `airhacks.zsmith.skills.Load` | `zsmith / skills` | Skill read from disk during `SkillStore` init |
 | `airhacks.zsmith.memory.Access` | `zsmith / memory` | Read or write of a persistent memory store |
 
@@ -779,7 +781,10 @@ Every rule is arithmetic over recorded fields — no model reads the recording. 
 | `idle-gap` | The run's own calls were spaced further apart than the prompt cache lives — the cause of which `cache-expired` is the effect. Names the tool that filled the stretch, where one did: a question nobody answered and a sub-agent still working are the same gap and not the same problem. Judged against the cache TTL the call before the gap recorded (`cacheTtlSeconds` on `claude.APICall`); a recording without it is judged against the 5-minute default, and the finding says so. |
 | `context-carried` | What each tool left in the conversation, summed per tool and ranked by bytes times the turns that carried them. Judged on the carry, not on any one result: the largest single result is routinely not the largest cost. |
 | `batching` | How many tool calls the run got out of each turn that asked for any. Counted per turn, never by how the tools executed — concurrency is a property `Tool.parallel()` declares, so a run using only sequential tools has serialized nothing. |
-| `retries`, `tool-failures` | Straight from the run's report, keyed by what went wrong. |
+| `api-failures` | Calls to the model that were answered with an error or not at all, keyed by HTTP status (`http_500`) or failure type (`HttpTimeoutException`). A recording without a single call is a `NOTE`, never a `PASS`. |
+| `retries` | Calls that were repeated. |
+| `tool-failures` | Tool calls that failed or were refused, keyed by what went wrong. `reported_error` is a tool that returned a text opening with `Error:` instead of throwing. |
+| `truncated`, `refused` | The last answer was cut off (`max_tokens`, `model_context_window_exceeded`) or the model refused (`refusal`). |
 | `incomplete` | The run never reached a terminal turn. |
 | `subagent-cost` | What a delegated run spent, reported against the child and never added to the parent. |
 
@@ -798,7 +803,8 @@ run d595382d-12cf-464a-8ddf-0b5fc98ec35f
   WARNING cache-expired          the prefix was re-created at write price instead of read from cache — turn 6 read 0 cached tokens and wrote 68789 after 16m 23s waiting on user_question
   NOTE    idle-gap               the run was blocked longer than the prompt cache lives — 16m 23s waiting on user_question between turn 5 and turn 6, cache TTL is 5m 00s
   NOTE    context-carried        recall_memory carried 1348 KB through the run — 3 calls totalling 81211 bytes, longest carried 17 turns
-  PASS    retries                every API call succeeded on its first attempt — 18 calls, 0 retries
+  PASS    api-failures           every API call was answered — 18 calls
+  PASS    retries                no API call was repeated — 18 calls, 0 retries
 ```
 
 What a run *should* have done in any sense a threshold cannot express stays out: that needs the
@@ -1036,7 +1042,7 @@ for (var gap : ImprovementLog.forAgent("planner").all()) {
 }
 ```
 
-Only runs with `transcripts.enabled=true` have a conversation to read. A gap found by dreaming names the runs it was found in as well.
+Only runs with `transcripts.enabled=true` have a conversation to read. A gap found by dreaming names the runs it was found in as well. Dreaming reads the instructions, tool definitions and skills of the latest run, how each run ended and how it was [rated](#rating), so it proposes only what the current instructions leave out.
 
 Nothing written here reaches the agent. The log is read and applied by a human: an agent that edits its own `system.prompt` has no oversight, and a bad edit changes the behaviour that would justify the next one.
 

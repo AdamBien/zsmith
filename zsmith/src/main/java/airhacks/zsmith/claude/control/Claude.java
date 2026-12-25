@@ -18,6 +18,7 @@ import airhacks.zsmith.claude.entity.ClaudeAPICallEvent;
 import airhacks.zsmith.configuration.control.HttpTimeouts;
 import airhacks.zsmith.configuration.control.ZCfg;
 import airhacks.zsmith.correlation.control.Correlations;
+import airhacks.zsmith.errors.control.Errors;
 import airhacks.zsmith.telemetry.boundary.RunTally;
 import airhacks.zsmith.telemetry.entity.TokenUsage;
 import airhacks.zsmith.llm.entity.ToolChoice;
@@ -495,16 +496,22 @@ public interface Claude {
         var event = ClaudeAPICallEvent.of(correlation, model, attempt);
         event.cacheTtlSeconds = (int) CacheControl.timeToLive().toSeconds();
         event.begin();
-        var response = send(message);
-        event.statusCode = response.statusCode();
-        populateUsage(event, response);
-        logTokens(event);
-        RunTally.tally(correlation.runId(), new TokenUsage(event.inputTokens, event.outputTokens,
-                event.cacheReadTokens, event.cacheCreationTokens));
-        if (event.shouldCommit()) {
-            event.commit();
+        try {
+            var response = send(message);
+            event.statusCode = response.statusCode();
+            populateUsage(event, response);
+            logTokens(event);
+            RunTally.tally(correlation.runId(), new TokenUsage(event.inputTokens, event.outputTokens,
+                    event.cacheReadTokens, event.cacheCreationTokens));
+            return response;
+        } catch (RuntimeException e) {
+            event.errorType = Errors.kind(e);
+            throw e;
+        } finally {
+            if (event.shouldCommit()) {
+                event.commit();
+            }
         }
-        return response;
     }
 
     static void logTokens(ClaudeAPICallEvent event) {
@@ -526,7 +533,9 @@ public interface Claude {
         }
         try {
             var json = new JSONObject(response.body());
-            event.stopReason = json.optString("stop_reason", null);
+            event.stopReason = currentModel.wire() == Wire.OPENAI
+                    ? OpenAI.stopReason(json)
+                    : json.optString("stop_reason", null);
             var servedModel = json.optString("model", null);
             if (servedModel != null && !servedModel.isBlank()) {
                 Log.agent("served by claude model: %s".formatted(servedModel));
@@ -546,7 +555,8 @@ public interface Claude {
                 event.cacheReadTokens = usage.optInt("cache_read_input_tokens");
                 event.cacheCreationTokens = usage.optInt("cache_creation_input_tokens");
             }
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException e) {
+            event.errorType = Errors.kind(e);
         }
     }
 

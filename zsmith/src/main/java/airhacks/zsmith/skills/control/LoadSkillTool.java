@@ -44,7 +44,7 @@ public class LoadSkillTool implements Tool {
         var name = input.getString(Field.name.name());
         var skill = store.load(name);
         if (skill == null) {
-            return "Skill not found: " + name;
+            return "Error: Skill not found: " + name;
         }
         Log.skill(skill.name() + " skill loaded");
         return skill.content();

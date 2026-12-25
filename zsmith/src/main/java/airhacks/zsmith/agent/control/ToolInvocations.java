@@ -104,7 +104,7 @@ public record ToolInvocations(String agentName, Map<String, Tool> tools) {
                 var duration = System.currentTimeMillis() - start;
                 Log.tool("← %s %s".formatted(toolUse.name(), result == null ? "<null>" : Log.truncate(result, 200)));
                 Log.toolEnd("%s %dms".formatted(toolUse.name(), duration));
-                event.outcome = "success";
+                event.outcome = ToolResult.reportsError(result) ? "reported_error" : "success";
                 event.resultSize = result == null ? 0 : result.length();
                 return ToolResult.success(toolUse.id(), result);
             } catch (Exception e) {

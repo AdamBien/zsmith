@@ -27,13 +27,15 @@
 /// - R1.6 — When a live observation is stopped, the BC shall release its subscription to the event stream.
 ///
 /// ### R2: Report what a run cost
-/// - R2.1 — The BC shall report, per run, the agent that ran it, its depth, and its counts of turns, tool calls, tool failures, sub-agent dispatches and API calls.
+/// - R2.1 — The BC shall report, per run, the agent that ran it, its depth, and its counts of turns, tool calls, tool failures, sub-agent dispatches and API calls, whichever model provider answered them.
 /// - R2.2 — The BC shall report a run's token usage with input, output, cache-read and cache-creation counts held apart. _(why: cache reads are the same context at a different price — a run whose input grows while its cache reads do not is losing the prefix, and that only shows when the two are split)_
-/// - R2.3 — The BC shall report each tool failure keyed by what went wrong: the failure type when the tool threw, the refusal outcome when it never ran at all. _(why: "denied on every run" and "throws on every run" are the same finding at different stages)_
+/// - R2.3 — The BC shall report each tool failure keyed by what went wrong: the failure type when the tool threw, `reported_error` when it answered with an error text, the refusal outcome when it never ran at all. _(why: "denied on every run" and "throws on every run" are the same finding at different stages)_
 /// - R2.4 — When a tool was refused before it ran, the BC shall count it as both a call and a failure. _(why: the turn still spent a round trip on it)_
 /// - R2.5 — When an API call was a repeat attempt, the BC shall count it as a retry.
 /// - R2.6 — The BC shall report a run that never reached a terminal turn as incomplete. _(why: it hit the iteration limit or died mid-loop — the single most useful thing to filter a recording by)_
 /// - R2.7 — The BC shall report every run under the identifier its events carry. _(why: the report says what a run cost, never why; the why lives in the transcript stored under the same key)_
+/// - R2.8 — If an API call was answered with an error or not answered at all, then the BC shall count it as failed, keyed by the HTTP status where one arrived and by the failure type otherwise. _(why: a rate limit, an outage and a dropped connection call for different fixes, and none of them is in the instructions)_
+/// - R2.9 — The BC shall report why the model stopped on a run's terminal turn. _(why: an answer cut off or refused ends the run like a finished one, and only the stop reason tells them apart)_
 ///
 /// ### R3: Tally the run in flight
 /// - R3.1 — When an LLM call reports its token usage for a run, the BC shall add that usage to the run's running tally.

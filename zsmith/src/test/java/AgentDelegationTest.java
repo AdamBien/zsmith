@@ -23,7 +23,7 @@ import airhacks.zsmith.agent.entity.AgentTurnEvent;
 import airhacks.zsmith.agent.entity.SubAgentDispatchEvent;
 import airhacks.zsmith.configuration.control.ZCfg;
 
-/// Traces agent spec R8.1–R8.7 against a stubbed LLM endpoint —
+/// Traces agent spec R8.1–R8.9 against a stubbed LLM endpoint —
 /// see src/main/java/airhacks/zsmith/agent/package-info.java
 
 record Dispatch(String runId, String childAgent, String mode, int depth, String outcome) {
@@ -65,6 +65,8 @@ void main() throws Exception {
         returnsEverythingTheChildWrote();
         runsSequentiallyUntilTheFirstDelegationCompleted();
         emitsADispatchEventForEveryDelegation();
+        recordsWhyAnUnfinishedChildEnded();
+        aFailedChildHasNotCompletedItsFirstDelegation();
     } finally {
         stub.stop(0);
         System.setProperty("user.home", originalHome);
@@ -131,6 +133,13 @@ static Scripted rejected() {
     return new Scripted(400, new JSONObject()
             .put("type", "error")
             .put("error", new JSONObject().put("type", "invalid_request_error").put("message", "rejected by stub"))
+            .toString());
+}
+
+static Scripted stopped(String stopReason) {
+    return new Scripted(200, new JSONObject()
+            .put("content", new JSONArray().put(new JSONObject().put("type", "text").put("text", "half an")))
+            .put("stop_reason", stopReason)
             .toString());
 }
 
@@ -244,9 +253,17 @@ void convertsAFailedChildConversationIntoAnErrorResult() {
 
     var result = tool.execute(task("fail"));
 
-    assert result.toLowerCase().contains("error")
+    assert result.startsWith("Error:") && result.contains("failing-child")
             : "R8.4 — expected the failure as an error result but got: " + result;
     assert !result.equals("script exhausted") : "R8.4 — the child must not have answered: " + result;
+
+    // what the child wrote before it failed was paid for, it follows the failure
+    play(textBesideToolUse("RESULT: 42", "probe", new JSONObject()), rejected());
+    var halfway = new SubAgentTool(new Agent("halfway-child", "prompt")
+            .withTool(airhacks.zsmith.tools.boundary.Tool.of("probe", "A no-op lookup.", _ -> "ok")), false)
+            .execute(task("fail later"));
+    assert halfway.startsWith("Error:") && halfway.endsWith("RESULT: 42")
+            : "R8.4 — expected the failure followed by what was written but got: " + halfway;
 }
 
 // R8.5 — When a delegation completes, the BC shall return everything the child wrote during it,
@@ -313,4 +330,47 @@ void emitsADispatchEventForEveryDelegation() throws Exception {
         assert expected.equals(dispatches)
                 : "R8.7 — expected one dispatch per delegation %s but got: %s".formatted(expected, dispatches);
     }
+}
+
+// R8.8 — If the child's loop ends without a finished answer, then the BC shall record why it ended
+// as the outcome of the dispatch.
+void recordsWhyAnUnfinishedChildEnded() throws Exception {
+    record Case(String outcome, Scripted answer) {}
+    var cases = List.of(
+            new Case("error", rejected()),
+            new Case("max_iterations", toolUse("probe", new JSONObject())),
+            new Case("max_tokens", stopped("max_tokens")),
+            new Case("refusal", stopped("refusal")),
+            new Case("success", text("done")));
+
+    // one turn and one dispatch per case
+    try (var recorded = new Recorded(2 * cases.size())) {
+        for (var c : cases) {
+            play(c.answer());
+            var child = new Agent("ending-" + c.outcome(), "prompt").withMaxIterations(1)
+                    .withTool(airhacks.zsmith.tools.boundary.Tool.of("probe", "A no-op lookup.", _ -> "ok"));
+            new SubAgentTool(child, false).execute(task("end"));
+        }
+        recorded.awaitAll("R8.8");
+
+        for (var c : cases) {
+            var outcome = recorded.dispatches.stream()
+                    .filter(dispatch -> dispatch.childAgent().equals("ending-" + c.outcome()))
+                    .map(Dispatch::outcome)
+                    .toList();
+            assert List.of(c.outcome()).equals(outcome)
+                    : "R8.8 — expected the outcome %s but got: %s".formatted(c.outcome(), outcome);
+        }
+    }
+}
+
+// R8.9 — If the child's conversation fails, then the BC shall not count the delegation as
+// completed.
+void aFailedChildHasNotCompletedItsFirstDelegation() {
+    var tool = new SubAgentTool(new Agent("never-completed-child", "prompt"));
+
+    play(rejected());
+    tool.execute(task("fail"));
+
+    assert !tool.parallel() : "R8.9 — a failed first delegation must leave the next one sequential";
 }

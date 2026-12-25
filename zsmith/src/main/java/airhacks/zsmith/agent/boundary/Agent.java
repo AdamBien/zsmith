@@ -18,6 +18,7 @@ import airhacks.zsmith.agent.control.SubAgentTool;
 import airhacks.zsmith.agent.control.Version;
 import airhacks.zsmith.agent.entity.AgentDefaults;
 import airhacks.zsmith.agent.entity.AgentTurnEvent;
+import airhacks.zsmith.agent.entity.Answer;
 import airhacks.zsmith.agent.entity.Harness;
 import airhacks.zsmith.agent.entity.HarnessEvent;
 import airhacks.zsmith.agent.entity.RatingEvent;
@@ -275,7 +276,7 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
                 this.maxIterations, this.temperature, this.episodicMemory, this.instructions + addition, this.latestRun);
     }
 
-    String chatLoop(ProgressBar progress) {
+    Answer chatLoop(ProgressBar progress) {
         /// Where output goes is settled before any is produced, so everything this run reports
         /// lands in one place. Both are declined for a sub-agent: the loop already running owns
         /// them, and it is the one this run belongs to.
@@ -292,7 +293,8 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
         var current = startRun(run.runId(), continued);
         var harnessId = recordHarness(run.runId());
         String lastText = null;
-        String exitReason = "max_iterations";
+        /// What an exception leaves behind; every regular end of the loop names its own reason.
+        String exitReason = Answer.FAILED;
         int turns = 0;
         try {
         for (int iteration = 0; iteration < this.maxIterations; iteration++) {
@@ -328,7 +330,7 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
                         this.memory.addAssistantMessage(text);
                         Log.answer(text);
                     }
-                    return text;
+                    return new Answer(text, exitReason);
                 }
 
                 this.memory.addMessage(Message.withContentBlocks("assistant", response.content()));
@@ -348,8 +350,9 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
             }
         }
 
+        exitReason = "max_iterations";
         Log.warning("max iterations reached (" + this.maxIterations + ")");
-        return "Max iterations reached";
+        return new Answer("Max iterations reached", exitReason);
         } finally {
             Log.agent("loop end (%s) memory=%d messages tool_counts=%s"
                     .formatted(exitReason, this.memory.size(), toolCounts));
@@ -445,6 +448,12 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
     }
 
     public String chat(String userMessage) {
+        return converse(userMessage).text();
+    }
+
+    /// Like [#chat(String)], and says how the loop ended with it. Every ending reads as text, so
+    /// a caller that has to tell a failed run from an answered one cannot do so by the text.
+    public Answer converse(String userMessage) {
         Objects.requireNonNull(userMessage, "Chat requires a message, use act() for agentic workflows");
         Log.prompt(userMessage);
         this.memory.addUserMessage(userMessage);
@@ -455,7 +464,7 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
         } catch (RuntimeException e) {
             var summary = Errors.summarize(e);
             Log.error(summary);
-            return summary;
+            return new Answer(summary, Answer.FAILED);
         }
     }
 

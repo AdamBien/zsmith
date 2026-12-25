@@ -31,7 +31,7 @@ public interface WriteClipboardTool {
             clipboard.setContents(selection, selection);
             return "Text written to clipboard";
         } catch (Exception e) {
-            return "Error writing to clipboard: " + e.getMessage();
+            return "Error: Could not write to clipboard: " + e.getMessage();
         }
     }
 }

@@ -74,7 +74,7 @@ public class ReportImprovementTool implements Tool {
             }
             return "Already reported.";
         } catch (IllegalArgumentException e) {
-            return "Not recorded: " + e.getMessage();
+            return "Error: Not recorded: " + e.getMessage();
         }
     }
 }

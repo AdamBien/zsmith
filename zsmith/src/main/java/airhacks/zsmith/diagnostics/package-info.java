@@ -23,6 +23,9 @@
 /// - R2.7 — The BC shall report a run that never reached a terminal turn as incomplete.
 /// - R2.8 — The BC shall report a delegated run's cost against that run and shall not add it to the run that dispatched it. _(why: folding a child's spend into its parent would leave neither number the cost of anything)_
 /// - R2.9 — The BC shall judge a gap against the cache time to live the call before it recorded, and where none was recorded against the API default, saying that it assumed it. _(why: a run given an hour is not blocked too long after six minutes, and a verdict resting on an assumption has to show it)_
+/// - R2.10 — The BC shall report a run's failed API calls, keyed by what went wrong when there were any, apart from its retries. _(why: a call that failed for good was never repeated, so a count of retries passes it as a success)_
+/// - R2.11 — If the recording carries no API call of a run, then the BC shall say so rather than pass its API calls. _(why: nothing was checked)_
+/// - R2.12 — If the last answer of a run was cut off or refused, then the BC shall report the run as truncated or refused. _(why: the run reached its terminal turn, so by every other measure it is healthy)_
 ///
 /// ## Entities
 /// - Finding — one judgement about a run, with the measurements it rests on

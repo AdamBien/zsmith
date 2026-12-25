@@ -20,7 +20,8 @@ public interface Tool {
 
     /// the return value is shown verbatim to the LLM; report recoverable
     /// problems as prose ("Error: division by zero"), throw for real failures —
-    /// the agent loop converts the exception into an error tool result
+    /// the agent loop converts the exception into an error tool result. The prose has to
+    /// open with `Error:`, which is what the recording tells a failed call by
     String execute(JSONObject input);
 
     default boolean parallel() {

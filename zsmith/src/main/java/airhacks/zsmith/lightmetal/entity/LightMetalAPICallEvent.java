@@ -32,6 +32,10 @@ public class LightMetalAPICallEvent extends Event {
     @Label("Model")
     public String model;
 
+    @Label("Error Type")
+    @Description("Simple name of the failure that ended the call without a usable answer, blank otherwise")
+    public String errorType;
+
     @Label("Stop Reason")
     public String stopReason;
 
