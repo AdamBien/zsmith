@@ -1,12 +1,16 @@
 import static airhacks.zsmith.improvements.Requirement.Rn.*;
 
 import airhacks.zsmith.configuration.control.ZCfg;
+import airhacks.zsmith.correlation.control.Correlations;
+import airhacks.zsmith.correlation.entity.Correlation;
 import airhacks.zsmith.improvements.Requirement;
 import airhacks.zsmith.improvements.boundary.ImprovementLog;
+import airhacks.zsmith.improvements.control.ReportImprovementTool;
 import airhacks.zsmith.improvements.entity.ArtifactKind;
 import airhacks.zsmith.improvements.entity.Improvement;
+import airhacks.zsmith.json.JSONObject;
 
-/// Traces improvements spec R1.1, R1.2, R1.3, R1.4, R1.5, R1.6, R1.7, R1.8, R1.9 — see src/main/java/airhacks/zsmith/improvements/package-info.java
+/// Traces improvements spec R1.1, R1.2, R1.3, R1.4, R1.5, R1.6, R1.7, R1.8, R1.9, R1.10 — see src/main/java/airhacks/zsmith/improvements/package-info.java
 
 /// A null `expectedName` marks a report the BC must reject.
 record Case(Requirement.Rn req, String description, String artifact, String name, String observation, String trigger,
@@ -48,6 +52,7 @@ void main() throws IOException {
         }
         recordsTheTimeOfAReportMadeWithoutOne(Files.createTempDirectory(base, "db"));
         keepsDistinctReportsMadeWithinOneSecond(Files.createTempDirectory(base, "db"));
+        keepsTheRunAModelReportedFrom(Files.createTempDirectory(base, "db"));
     } finally {
         deleteRecursively(base);
     }
@@ -107,6 +112,20 @@ void keepsDistinctReportsMadeWithinOneSecond(Path databaseRoot) {
     assert kept.equals(List.of("first gap", "second gap", "third gap"))
             : "%s — %s — three distinct reports within one second: expected all three kept but got %s"
                     .formatted(R1_9, R1_9.statement(), kept);
+}
+
+/// Two gaps, one met during a run and one outside any: only a real run may be named.
+void keepsTheRunAModelReportedFrom(Path databaseRoot) {
+    var tool = new ReportImprovementTool(new ImprovementLog(databaseRoot));
+    var input = new JSONObject().put("artifact", "prompt").put("trigger", TRIGGER);
+    ScopedValue.where(Correlations.CURRENT, new Correlation("run-1", 0, 0))
+            .run(() -> tool.execute(input.put("observation", "met in a run")));
+    tool.execute(input.put("observation", "met outside any run"));
+
+    var runs = new ImprovementLog(databaseRoot).all().stream().map(Improvement::runs).toList();
+    assert runs.equals(List.of(List.of("run-1"), List.of()))
+            : "%s — %s — a gap in run-1 and one outside any run: got the runs %s"
+                    .formatted(R1_10, R1_10.statement(), runs);
 }
 
 static void deleteRecursively(Path directory) throws IOException {

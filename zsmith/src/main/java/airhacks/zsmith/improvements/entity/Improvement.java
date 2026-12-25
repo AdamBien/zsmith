@@ -1,17 +1,22 @@
 package airhacks.zsmith.improvements.entity;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 
 /// A single reported gap in an agent's instructions.
 ///
 /// `observation` and `trigger` are mandatory and `suggestion` is not, on purpose:
 /// what the instruction failed to say, and the input that exposed it, are things
 /// only the agent in that turn can supply. The rewrite is the reader's job.
+///
+/// `runs` are the runs the gap was reported from, each once and in the order they reported it:
+/// the keys of the conversations that show it, and by their number how often it is met.
 public record Improvement(ArtifactKind artifact, String name, String observation, String trigger,
-        String suggestion, String timestamp) {
+        String suggestion, String timestamp, List<String> runs) {
 
     static final String ARTIFACT = "artifact";
     static final String NAME = "name";
@@ -19,6 +24,8 @@ public record Improvement(ArtifactKind artifact, String name, String observation
     static final String TRIGGER = "trigger";
     static final String SUGGESTION = "suggestion";
     static final String TIMESTAMP = "timestamp";
+    static final String RUNS = "runs";
+    static final String RUN_SEPARATOR = ", ";
 
     /// Names the system prompt, which has no name of its own.
     public static final String SYSTEM_PROMPT = "system";
@@ -42,6 +49,15 @@ public record Improvement(ArtifactKind artifact, String name, String observation
         if (timestamp == null) {
             timestamp = Instant.now().toString();
         }
+        runs = runs.stream()
+                .filter(run -> !run.isBlank())
+                .distinct()
+                .toList();
+    }
+
+    public Improvement(ArtifactKind artifact, String name, String observation, String trigger,
+            String suggestion, String timestamp) {
+        this(artifact, name, observation, trigger, suggestion, timestamp, List.of());
     }
 
     /// Only the system prompt goes without a name; `system` for a skill or a tool would
@@ -56,6 +72,12 @@ public record Improvement(ArtifactKind artifact, String name, String observation
     public static Improvement of(ArtifactKind artifact, String name, String observation, String trigger,
             String suggestion) {
         return new Improvement(artifact, name, observation, trigger, suggestion, null);
+    }
+
+    /// The same report, met in these runs as well.
+    public Improvement metIn(List<String> runs) {
+        return new Improvement(this.artifact, this.name, this.observation, this.trigger, this.suggestion,
+                this.timestamp, Stream.concat(this.runs.stream(), runs.stream()).toList());
     }
 
     /// The same gap reported twice is one gap, however it was worded the second time
@@ -80,12 +102,20 @@ public record Improvement(ArtifactKind artifact, String name, String observation
         if (!this.suggestion.isBlank()) {
             fields.put(SUGGESTION, this.suggestion);
         }
+        if (!this.runs.isEmpty()) {
+            fields.put(RUNS, String.join(RUN_SEPARATOR, this.runs));
+        }
         return fields;
     }
 
     public static Improvement fromFields(Map<String, String> fields) {
         return new Improvement(ArtifactKind.fromString(emptyToNull(fields.get(ARTIFACT))), fields.get(NAME),
-                fields.get(OBSERVATION), fields.get(TRIGGER), fields.get(SUGGESTION), fields.get(TIMESTAMP));
+                fields.get(OBSERVATION), fields.get(TRIGGER), fields.get(SUGGESTION), fields.get(TIMESTAMP),
+                runsOf(fields.get(RUNS)));
+    }
+
+    static List<String> runsOf(String stored) {
+        return stored == null ? List.of() : Stream.of(stored.split(",")).map(String::strip).toList();
     }
 
     static String emptyToNull(String value) {

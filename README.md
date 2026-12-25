@@ -813,7 +813,7 @@ Set `transcripts.enabled=true` to store each conversation under its `runId` in t
 transcripts.enabled=true
 ```
 
-Off by default: this writes whole conversations to disk. Records are browsable XHTML pages under `~/.zsmith/[agentName]/memory/transcripts/`, and readable in code through `TranscriptLog.forAgent(name).read(runId)`.
+Off by default: this writes whole conversations to disk. Records are browsable XHTML pages under `~/.zsmith/[agentName]/memory/transcripts/`, and readable in code through `TranscriptLog.forAgent(name).read(runId)`. The transcript of a delegated run names the run that delegated to it as `parentRunId`; that transcript is in the database of the delegating agent.
 
 ### Harness
 
@@ -1016,10 +1016,25 @@ var agent = new Agent("planner")
 ~/.zsmith/planner/memory/
 ├── index.html          # links both tables
 ├── episodes/
-└── improvements/       # artifact, name, observation, trigger, suggestion
+└── improvements/       # artifact, name, observation, trigger, suggestion, runs
 ```
 
-A report records an incident rather than proposing a change. `observation` (what the instruction failed to say) and `trigger` (the input that exposed it) are required; `suggestion` is optional, because an agent never observes how a different instruction would have played out; it is a reliable witness and an unreliable designer of its own prompt. A report missing its trigger is refused, which is what keeps the table from filling with "the task went well". Reporting the same gap twice is skipped.
+A report records an incident rather than proposing a change. `observation` (what the instruction failed to say) and `trigger` (the input that exposed it) are required; `suggestion` is optional, because an agent never observes how a different instruction would have played out; it is a reliable witness and an unreliable designer of its own prompt. A report missing its trigger is refused, which is what keeps the table from filling with "the task went well". A gap is kept once: reporting it again adds the run to the `runs` of the kept report and changes nothing else.
+
+`runs` leads from a gap to the conversations that show it, and its length says in how many runs the gap was met:
+
+```java
+ZCfg.loadBaseConfig("zsmith"); // only in a script that creates no Agent
+var transcripts = TranscriptLog.forAgent("planner");
+for (var gap : ImprovementLog.forAgent("planner").all()) {
+    IO.println("%d runs: %s".formatted(gap.runs().size(), gap.headline()));
+    for (var run : gap.runs()) {
+        transcripts.read(run).ifPresent(transcript -> IO.println(transcript.conversation()));
+    }
+}
+```
+
+Only runs with `transcripts.enabled=true` have a conversation to read. A gap found by dreaming names the runs it was found in as well.
 
 Nothing written here reaches the agent. The log is read and applied by a human: an agent that edits its own `system.prompt` has no oversight, and a bad edit changes the behaviour that would justify the next one.
 

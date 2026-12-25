@@ -137,7 +137,8 @@ public record Reorganization(List<Episode> memories, Set<String> runs, Scope sco
             }
             try {
                 var gapReport = new Improvement(ArtifactKind.fromString(text(gap, "artifact")), text(gap, "name"),
-                        text(gap, "observation"), text(gap, "trigger"), text(gap, "suggestion"), this.startedAt);
+                        text(gap, "observation"), text(gap, "trigger"), text(gap, "suggestion"), this.startedAt,
+                        List.copyOf(shownIn));
                 if (gapReports.stream().noneMatch(gapReport::isSameObservation)) {
                     gapReports.add(gapReport);
                 }

@@ -71,7 +71,7 @@ public class Dreams {
     }
 
     @Requirement({ R1_1, R1_2, R1_3, R1_4, R1_5, R1_6, R1_7, R1_8, R2_1, R2_2, R2_3, R2_4, R2_5, R3_1, R5_1, R5_2,
-            R5_3, R5_4, R6_1, R6_2, R6_3, R6_4, R6_5, R7_1, R7_2 })
+            R5_3, R5_4, R6_1, R6_2, R6_3, R6_4, R6_5, R7_1, R7_2, R7_3 })
     public DreamReport dreamAgentMemory(String steering) {
         var transcripts = new UnreadTranscripts(this.databaseRoot).newest(this.transcriptLimit);
         return dream(Scope.agent, transcripts, steering);

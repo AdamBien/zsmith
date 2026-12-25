@@ -1,7 +1,13 @@
 package airhacks.zsmith.improvements.control;
 
+import static airhacks.zsmith.improvements.Requirement.Rn.*;
+
+import java.util.List;
+
 import airhacks.zsmith.json.JSONObject;
 
+import airhacks.zsmith.correlation.control.Correlations;
+import airhacks.zsmith.improvements.Requirement;
 import airhacks.zsmith.improvements.boundary.ImprovementLog;
 import airhacks.zsmith.improvements.entity.ArtifactKind;
 import airhacks.zsmith.improvements.entity.Improvement;
@@ -53,6 +59,7 @@ public class ReportImprovementTool implements Tool {
     }
 
     @Override
+    @Requirement({ R1_10, R6_1 })
     public String execute(JSONObject input) {
         var name = input.optString(Field.name.name(), null);
         var observation = input.optString(Field.observation.name(), null);
@@ -60,10 +67,12 @@ public class ReportImprovementTool implements Tool {
         var suggestion = input.optString(Field.suggestion.name(), "");
         try {
             var artifact = ArtifactKind.fromString(input.optString(Field.artifact.name(), null));
-            if (this.log.report(Improvement.of(artifact, name, observation, trigger, suggestion))) {
+            var improvement = Improvement.of(artifact, name, observation, trigger, suggestion)
+                    .metIn(List.of(Correlations.current().runId()));
+            if (this.log.report(improvement)) {
                 return "Reported for review.";
             }
-            return "Already reported, nothing recorded.";
+            return "Already reported.";
         } catch (IllegalArgumentException e) {
             return "Not recorded: " + e.getMessage();
         }

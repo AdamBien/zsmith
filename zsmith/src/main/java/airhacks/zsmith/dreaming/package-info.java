@@ -55,6 +55,7 @@
 /// ### R7: Propose gap reports
 /// - R7.1 — When the transcripts show the same mistake in at least 2 runs, the BC shall propose a gap report on the agent's instructions with the candidate store.
 /// - R7.2 — The BC shall write no gap report to the improvements backlog before the dream is adopted.
+/// - R7.3 — The BC shall name in a gap report every run whose transcript showed the mistake. _(why: a reader who wants to verify a gap has to find the conversations it was read from)_
 ///
 /// ### R8: Adopt a dream
 /// - R8.1 — When adoption is requested, the BC shall make the waiting candidate store the memory store that later sessions read.

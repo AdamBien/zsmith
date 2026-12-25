@@ -43,6 +43,7 @@
 /// - R2.19 — The BC shall give two runs the same harness identifier exactly when all parts of the harness event other than the run are equal, and shall leave recalled memories out of the instructions it compares. _(why: an agent that stores a memory in every session would otherwise never run on the same harness twice)_
 /// - R2.20 — Where transcript storage is enabled, the BC shall store the text behind the hashes once per harness identifier and name that identifier on the run's transcript. _(why: a hash says that the instructions changed, only the text says how)_
 /// - R2.21 — If the harness cannot be determined or stored, then the BC shall report the failure and continue the run. _(why: auditing must never take down the run it audits)_
+/// - R2.22 — Where transcript storage is enabled and a delegating run started the conversation, the BC shall name the delegating run on the transcript. _(why: a recording may be off or lost, and a transcript of a child is a task out of nowhere without the run that set it)_
 ///
 /// ### R3: Execute tools
 /// - R3.1 — If a requested tool is not registered, then the BC shall answer the request with an error result.

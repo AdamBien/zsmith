@@ -33,20 +33,28 @@ public @interface Requirement {
         R1_8("R1.8", "When a report is made without a time, the BC shall record the time it was made."),
         /// When distinct reports are made within the same second, the BC shall keep each of them.
         R1_9("R1.9", "When distinct reports are made within the same second, the BC shall keep each of them."),
+        /// When a model reports a gap during a run, the BC shall keep the identifier of that run with the report.
+        R1_10("R1.10", "When a model reports a gap during a run, the BC shall keep the identifier of that run with the report."),
 
-        /// If a report with the same artifact kind, name and observation is already kept, then the BC shall keep the stored one unchanged and answer that nothing was recorded.
-        R2_1("R2.1", "If a report with the same artifact kind, name and observation is already kept, then the BC shall keep the stored one unchanged and answer that nothing was recorded."),
-        /// The BC shall decide sameness by the artifact kind, the name and the exact observation text alone, disregarding trigger, suggestion and time.
-        R2_2("R2.2", "The BC shall decide sameness by the artifact kind, the name and the exact observation text alone, disregarding trigger, suggestion and time."),
+        /// If a report with the same artifact kind, name and observation is already kept, then the BC shall keep no second report and answer that the gap was already reported.
+        R2_1("R2.1", "If a report with the same artifact kind, name and observation is already kept, then the BC shall keep no second report and answer that the gap was already reported."),
+        /// The BC shall decide sameness by the artifact kind, the name and the exact observation text alone, disregarding trigger, suggestion, time and runs.
+        R2_2("R2.2", "The BC shall decide sameness by the artifact kind, the name and the exact observation text alone, disregarding trigger, suggestion, time and runs."),
         /// The BC shall apply the sameness check to reports kept in earlier sessions as well.
         R2_3("R2.3", "The BC shall apply the sameness check to reports kept in earlier sessions as well."),
+        /// When a gap already kept is reported from a run its report does not name, the BC shall add that run to the report and leave the rest of the report unchanged.
+        R2_4("R2.4", "When a gap already kept is reported from a run its report does not name, the BC shall add that run to the report and leave the rest of the report unchanged."),
+        /// If the page of a kept report was removed or cannot be read, then the BC shall leave it so when the gap is reported again.
+        R2_5("R2.5", "If the page of a kept report was removed or cannot be read, then the BC shall leave it so when the gap is reported again."),
 
-        /// The BC shall return every kept report, oldest first, with its artifact kind, name, observation, trigger, suggestion and time.
-        R3_1("R3.1", "The BC shall return every kept report, oldest first, with its artifact kind, name, observation, trigger, suggestion and time."),
+        /// The BC shall return every kept report, oldest first, with its artifact kind, name, observation, trigger, suggestion, time and the runs it was reported from.
+        R3_1("R3.1", "The BC shall return every kept report, oldest first, with its artifact kind, name, observation, trigger, suggestion, time and the runs it was reported from."),
         /// The BC shall return a kept report in a later session.
         R3_2("R3.2", "The BC shall return a kept report in a later session."),
         /// If a kept report cannot be read, then the BC shall skip it and return the rest.
         R3_3("R3.3", "If a kept report cannot be read, then the BC shall skip it and return the rest."),
+        /// If a kept report names no run, then the BC shall return it with no runs.
+        R3_4("R3.4", "If a kept report names no run, then the BC shall return it with no runs."),
 
         /// When a backlog is opened for a named agent, the BC shall keep its reports in that agent's own database, alongside its memories.
         R4_1("R4.1", "When a backlog is opened for a named agent, the BC shall keep its reports in that agent's own database, alongside its memories."),

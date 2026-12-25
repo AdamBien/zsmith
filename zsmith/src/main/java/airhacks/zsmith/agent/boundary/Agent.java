@@ -355,7 +355,7 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
             if (lastText != null) {
                 Log.agent("last assistant text: " + Log.truncate(lastText, 500));
             }
-            storeTranscript(run.runId(), harnessId, exitReason, turns);
+            storeTranscript(run.runId(), parent.runId(), harnessId, exitReason, turns);
             progress.summary(RunTally.runningTokens(run.runId()));
             RunTally.discard(run.runId());
         }
@@ -452,13 +452,14 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
     /// The payload half of the claim check: the events of this run carry `runId`, this stores
     /// what was actually said under the same key. Off unless `transcripts.enabled` says
     /// otherwise — writing every conversation to disk is the user's decision.
-    void storeTranscript(String runId, String harnessId, String exitReason, int turns) {
+    void storeTranscript(String runId, String parentRunId, String harnessId, String exitReason, int turns) {
         if (!TranscriptLog.enabled()) {
             return;
         }
         TranscriptLog.forAgent(this.name)
                 .save(Transcript.of(runId, this.name, exitReason, turns, this.memory.toJSON().toString())
-                        .ranOn(harnessId));
+                        .ranOn(harnessId)
+                        .delegatedBy(parentRunId));
     }
 
     /// Records whether the latest run did its task. The loop cannot know: a model that stops on its

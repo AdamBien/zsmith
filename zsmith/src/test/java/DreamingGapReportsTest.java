@@ -18,7 +18,7 @@ import airhacks.zsmith.llm.entity.LLMResponse;
 import airhacks.zsmith.transcripts.boundary.TranscriptLog;
 import airhacks.zsmith.transcripts.entity.Transcript;
 
-/// Traces dreaming spec R7.1, R7.2 — see src/main/java/airhacks/zsmith/dreaming/package-info.java
+/// Traces dreaming spec R7.1, R7.2, R7.3 — see src/main/java/airhacks/zsmith/dreaming/package-info.java
 /// The fake model records the instructions and the material of every turn and gives a fixed answer.
 
 record Turn(String instructions, String material) {}
@@ -86,6 +86,9 @@ void main() throws IOException {
                         .formatted(label(R7_1), observations);
         assert dreams.reviewDream().orElseThrow().gapReports().equals(report.gapReports())
                 : "%s: expected the gap report kept with the candidate store".formatted(label(R7_1));
+        var runs = dreams.reviewDream().orElseThrow().gapReports().getFirst().runs();
+        assert runs.equals(List.of("run-1", "run-2"))
+                : "%s: expected both runs named in the gap report but got %s".formatted(label(R7_3), runs);
         var backlog = new ImprovementLog(database).all();
         assert backlog.isEmpty()
                 : "%s: expected an empty improvements backlog before adoption but got %s"

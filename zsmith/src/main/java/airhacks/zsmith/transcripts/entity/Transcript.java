@@ -13,8 +13,12 @@ import java.util.TreeMap;
 ///
 /// `outcome` is why the loop stopped, `rating` whether the task was done. The two are
 /// independent: a run may end on its own with a wrong answer.
+///
+/// `parentRunId` is the run that delegated to this one, blank for a conversation nobody
+/// delegated. That run belongs to another agent, so its transcript lies in that agent's database.
 public record Transcript(String runId, String agent, String outcome, int turns, String conversation,
-        String timestamp, String harness, Rating rating, String ratingReason) {
+        String timestamp, String harness, Rating rating, String ratingReason,
+        String parentRunId) {
 
     static final String RUN_ID = "runId";
     static final String AGENT = "agent";
@@ -25,6 +29,7 @@ public record Transcript(String runId, String agent, String outcome, int turns, 
     static final String HARNESS = "harness";
     static final String RATING = "rating";
     static final String RATING_REASON = "ratingReason";
+    static final String PARENT_RUN_ID = "parentRunId";
 
     public Transcript {
         if (runId == null || runId.isBlank()) {
@@ -45,11 +50,14 @@ public record Transcript(String runId, String agent, String outcome, int turns, 
         if (ratingReason == null) {
             ratingReason = "";
         }
+        if (parentRunId == null) {
+            parentRunId = "";
+        }
     }
 
     public Transcript(String runId, String agent, String outcome, int turns, String conversation,
             String timestamp) {
-        this(runId, agent, outcome, turns, conversation, timestamp, "", Rating.unrated, "");
+        this(runId, agent, outcome, turns, conversation, timestamp, "", Rating.unrated, "", "");
     }
 
     public static Transcript of(String runId, String agent, String outcome, int turns, String conversation) {
@@ -58,12 +66,17 @@ public record Transcript(String runId, String agent, String outcome, int turns, 
 
     public Transcript ranOn(String harness) {
         return new Transcript(this.runId, this.agent, this.outcome, this.turns, this.conversation,
-                this.timestamp, harness, this.rating, this.ratingReason);
+                this.timestamp, harness, this.rating, this.ratingReason, this.parentRunId);
     }
 
     public Transcript rated(Rating rating, String reason) {
         return new Transcript(this.runId, this.agent, this.outcome, this.turns, this.conversation,
-                this.timestamp, this.harness, rating, reason);
+                this.timestamp, this.harness, rating, reason, this.parentRunId);
+    }
+
+    public Transcript delegatedBy(String parentRunId) {
+        return new Transcript(this.runId, this.agent, this.outcome, this.turns, this.conversation,
+                this.timestamp, this.harness, this.rating, this.ratingReason, parentRunId);
     }
 
     public SortedMap<String, String> toFields() {
@@ -81,13 +94,17 @@ public record Transcript(String runId, String agent, String outcome, int turns, 
             fields.put(RATING, this.rating.name());
             fields.put(RATING_REASON, this.ratingReason);
         }
+        if (!this.parentRunId.isBlank()) {
+            fields.put(PARENT_RUN_ID, this.parentRunId);
+        }
         return fields;
     }
 
     public static Transcript fromFields(Map<String, String> fields) {
         return new Transcript(fields.get(RUN_ID), fields.get(AGENT), fields.get(OUTCOME),
                 turnsOf(fields.get(TURNS)), fields.get(CONVERSATION), fields.get(TIMESTAMP),
-                fields.get(HARNESS), Rating.from(fields.get(RATING)), fields.get(RATING_REASON));
+                fields.get(HARNESS), Rating.from(fields.get(RATING)), fields.get(RATING_REASON),
+                fields.get(PARENT_RUN_ID));
     }
 
     static int turnsOf(String turns) {
