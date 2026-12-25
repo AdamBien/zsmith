@@ -64,7 +64,7 @@ void emitsARatingWithoutTranscripts(Path home) throws Exception {
         recording.start();
         for (var succeeded : List.of(true, false)) {
             agent.chat("hello");
-            runs.add(agent.latestRun().get());
+            runs.add(agent.latestRun().get().runId());
             agent.rate(succeeded, REASON);
         }
         agent.chat("nobody judges this one");
@@ -152,20 +152,20 @@ void rejectsARatingBeforeTheFirstRun() {
 void survivesARatingThatCannotBeStored() throws IOException {
     var agent = new Agent("lost", "You are careful.");
     agent.chat("hello");
-    var page = ZCfg.agentDatabase("lost").resolve("transcripts").resolve(agent.latestRun().get() + ".html");
+    var page = ZCfg.agentDatabase("lost").resolve("transcripts").resolve(agent.latestRun().get().runId() + ".html");
     Files.delete(page);
     agent.rate(true, "ok");
     assert !Files.exists(page) : "R9.6 — a rating alone is no transcript";
 
     agent.chat("hello again");
-    var broken = ZCfg.agentDatabase("lost").resolve("transcripts").resolve(agent.latestRun().get() + ".html");
+    var broken = ZCfg.agentDatabase("lost").resolve("transcripts").resolve(agent.latestRun().get().runId() + ".html");
     Files.writeString(broken, "<html>edited by hand");
     agent.rate(true, "ok");
     assert "<html>edited by hand".equals(Files.readString(broken)) : "R9.6 — an unreadable transcript was overwritten";
 }
 
 Transcript latest(Agent agent) {
-    return TranscriptLog.forAgent(agent.name()).read(agent.latestRun().get()).orElseThrow();
+    return TranscriptLog.forAgent(agent.name()).read(agent.latestRun().get().runId()).orElseThrow();
 }
 
 void handle(HttpExchange exchange) throws IOException {

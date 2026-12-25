@@ -32,6 +32,10 @@ public class AgentTurnEvent extends Event {
     @Description("The run that delegated to this one, blank for a top-level chat")
     public String parentRunId;
 
+    @Label("Session Id")
+    @Description("The run that opened the conversation this run continues, its own run id when it opened one")
+    public String sessionId;
+
     @Label("Depth")
     @Description("Position in the sub-agent tree, 0 for a top-level chat")
     public int depth;
@@ -54,13 +58,15 @@ public class AgentTurnEvent extends Event {
     @Label("Terminal")
     public boolean terminal;
 
-    /// The where-am-I half of the event, taken from the correlation the turn runs under and
-    /// the run that delegated to it. The outcome fields are filled as the turn plays out.
-    public static AgentTurnEvent of(String agentName, Correlation correlation, Correlation parent) {
+    /// The where-am-I half of the event, taken from the correlation the turn runs under, the
+    /// run that delegated to it and the session it continues. The outcome fields are filled as the turn plays out.
+    public static AgentTurnEvent of(String agentName, Correlation correlation, Correlation parent,
+            String sessionId) {
         var event = new AgentTurnEvent();
         event.agentName = agentName;
         event.runId = correlation.runId();
         event.parentRunId = parent.runId();
+        event.sessionId = sessionId;
         event.depth = correlation.depth();
         event.iteration = correlation.iteration();
         return event;

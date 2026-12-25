@@ -16,9 +16,13 @@ import java.util.TreeMap;
 ///
 /// `parentRunId` is the run that delegated to this one, blank for a conversation nobody
 /// delegated. That run belongs to another agent, so its transcript lies in that agent's database.
+///
+/// `sessionId` is the run that opened the conversation this run continues, and the run itself
+/// where it opened one. Each transcript holds the conversation up to its run, so of one session
+/// the latest holds everything the others do. Blank where the session is not known.
 public record Transcript(String runId, String agent, String outcome, int turns, String conversation,
         String timestamp, String harness, Rating rating, String ratingReason,
-        String parentRunId) {
+        String parentRunId, String sessionId) {
 
     static final String RUN_ID = "runId";
     static final String AGENT = "agent";
@@ -30,6 +34,7 @@ public record Transcript(String runId, String agent, String outcome, int turns, 
     static final String RATING = "rating";
     static final String RATING_REASON = "ratingReason";
     static final String PARENT_RUN_ID = "parentRunId";
+    static final String SESSION_ID = "sessionId";
 
     public Transcript {
         if (runId == null || runId.isBlank()) {
@@ -53,11 +58,14 @@ public record Transcript(String runId, String agent, String outcome, int turns, 
         if (parentRunId == null) {
             parentRunId = "";
         }
+        if (sessionId == null) {
+            sessionId = "";
+        }
     }
 
     public Transcript(String runId, String agent, String outcome, int turns, String conversation,
             String timestamp) {
-        this(runId, agent, outcome, turns, conversation, timestamp, "", Rating.unrated, "", "");
+        this(runId, agent, outcome, turns, conversation, timestamp, "", Rating.unrated, "", "", "");
     }
 
     public static Transcript of(String runId, String agent, String outcome, int turns, String conversation) {
@@ -66,17 +74,22 @@ public record Transcript(String runId, String agent, String outcome, int turns, 
 
     public Transcript ranOn(String harness) {
         return new Transcript(this.runId, this.agent, this.outcome, this.turns, this.conversation,
-                this.timestamp, harness, this.rating, this.ratingReason, this.parentRunId);
+                this.timestamp, harness, this.rating, this.ratingReason, this.parentRunId, this.sessionId);
     }
 
     public Transcript rated(Rating rating, String reason) {
         return new Transcript(this.runId, this.agent, this.outcome, this.turns, this.conversation,
-                this.timestamp, this.harness, rating, reason, this.parentRunId);
+                this.timestamp, this.harness, rating, reason, this.parentRunId, this.sessionId);
     }
 
     public Transcript delegatedBy(String parentRunId) {
         return new Transcript(this.runId, this.agent, this.outcome, this.turns, this.conversation,
-                this.timestamp, this.harness, this.rating, this.ratingReason, parentRunId);
+                this.timestamp, this.harness, this.rating, this.ratingReason, parentRunId, this.sessionId);
+    }
+
+    public Transcript inSession(String sessionId) {
+        return new Transcript(this.runId, this.agent, this.outcome, this.turns, this.conversation,
+                this.timestamp, this.harness, this.rating, this.ratingReason, this.parentRunId, sessionId);
     }
 
     public SortedMap<String, String> toFields() {
@@ -97,6 +110,9 @@ public record Transcript(String runId, String agent, String outcome, int turns, 
         if (!this.parentRunId.isBlank()) {
             fields.put(PARENT_RUN_ID, this.parentRunId);
         }
+        if (!this.sessionId.isBlank()) {
+            fields.put(SESSION_ID, this.sessionId);
+        }
         return fields;
     }
 
@@ -104,7 +120,7 @@ public record Transcript(String runId, String agent, String outcome, int turns, 
         return new Transcript(fields.get(RUN_ID), fields.get(AGENT), fields.get(OUTCOME),
                 turnsOf(fields.get(TURNS)), fields.get(CONVERSATION), fields.get(TIMESTAMP),
                 fields.get(HARNESS), Rating.from(fields.get(RATING)), fields.get(RATING_REASON),
-                fields.get(PARENT_RUN_ID));
+                fields.get(PARENT_RUN_ID), fields.get(SESSION_ID));
     }
 
     static int turnsOf(String turns) {

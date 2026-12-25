@@ -21,6 +21,7 @@ import airhacks.zsmith.agent.entity.AgentTurnEvent;
 import airhacks.zsmith.agent.entity.Harness;
 import airhacks.zsmith.agent.entity.HarnessEvent;
 import airhacks.zsmith.agent.entity.RatingEvent;
+import airhacks.zsmith.agent.entity.Run;
 import airhacks.zsmith.llm.control.LLM;
 import airhacks.zsmith.llm.entity.ToolChoice;
 import airhacks.zsmith.configuration.control.ZCfg;
@@ -58,11 +59,11 @@ import airhacks.zsmith.transcripts.entity.Transcript;
 
 /// `instructions` is the system prompt without the memories recalled into it — the part a
 /// developer authors, and so the part that says whether two runs were instructed alike.
-/// `latestRun` holds the id of the run started last, empty before the first. Like the memory it is
-/// shared by every `with…` copy, so a run can be rated through any of them.
+/// `latestRun` holds the run started last, empty before the first. Like the memory it is shared by
+/// every `with…` copy, so a run can be rated and a session continued through any of them.
 public record Agent(String name, String systemPrompt, Memory memory, Map<String, Tool> tools, int maxIterations,
         float temperature, EpisodicMemoryStore episodicMemory, String instructions,
-        AtomicReference<String> latestRun) {
+        AtomicReference<Run> latestRun) {
 
     public Agent {
         tools = new HashMap<>(tools);
@@ -285,11 +286,11 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
         /// sub-agent is running, which is what links a child run back into the tree.
         var parent = Correlations.current();
         var run = Correlation.start(parent);
-        this.latestRun.set(run.runId());
-        var harnessId = recordHarness(run.runId());
         /// The message that started this loop is recorded already, so anything beyond it is
         /// an earlier exchange.
         var continued = this.memory.size() > 1;
+        var current = startRun(run.runId(), continued);
+        var harnessId = recordHarness(run.runId());
         String lastText = null;
         String exitReason = "max_iterations";
         int turns = 0;
@@ -297,7 +298,7 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
         for (int iteration = 0; iteration < this.maxIterations; iteration++) {
             turns = iteration + 1;
             var correlation = run.atIteration(iteration);
-            var turnEvent = AgentTurnEvent.of(this.name, correlation, parent);
+            var turnEvent = AgentTurnEvent.of(this.name, correlation, parent, current.sessionId());
             turnEvent.begin();
             try {
                 var toolChoice = ToolChoice.forTurn(iteration, continued, hasWorkingTools());
@@ -355,10 +356,19 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
             if (lastText != null) {
                 Log.agent("last assistant text: " + Log.truncate(lastText, 500));
             }
-            storeTranscript(run.runId(), parent.runId(), harnessId, exitReason, turns);
+            storeTranscript(current, parent.runId(), harnessId, exitReason, turns);
             progress.summary(RunTally.runningTokens(run.runId()));
             RunTally.discard(run.runId());
         }
+    }
+
+    /// A conversation handed over with a history but without a run it came from opens a session of
+    /// its own: there is no earlier run to name.
+    Run startRun(String runId, boolean continued) {
+        var previous = this.latestRun.get();
+        var current = continued && previous != null ? previous.continuedBy(runId) : Run.opening(runId);
+        this.latestRun.set(current);
+        return current;
     }
 
     /// Recorded before the first turn, so a run that dies in it still says what it ran on.
@@ -452,26 +462,27 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
     /// The payload half of the claim check: the events of this run carry `runId`, this stores
     /// what was actually said under the same key. Off unless `transcripts.enabled` says
     /// otherwise — writing every conversation to disk is the user's decision.
-    void storeTranscript(String runId, String parentRunId, String harnessId, String exitReason, int turns) {
+    void storeTranscript(Run run, String parentRunId, String harnessId, String exitReason, int turns) {
         if (!TranscriptLog.enabled()) {
             return;
         }
         TranscriptLog.forAgent(this.name)
-                .save(Transcript.of(runId, this.name, exitReason, turns, this.memory.toJSON().toString())
+                .save(Transcript.of(run.runId(), this.name, exitReason, turns, this.memory.toJSON().toString())
                         .ranOn(harnessId)
-                        .delegatedBy(parentRunId));
+                        .delegatedBy(parentRunId)
+                        .inSession(run.sessionId()));
     }
 
     /// Records whether the latest run did its task. The loop cannot know: a model that stops on its
     /// own reports the same whether its answer is right or wrong. Rating a run again replaces the
     /// earlier rating. The reason is kept with the transcript only.
     public void rate(boolean succeeded, String reason) {
-        var runId = this.latestRun.get();
-        if (runId == null) {
+        var latest = this.latestRun.get();
+        if (latest == null) {
             throw new IllegalStateException("Nothing to rate, agent " + this.name + " has not run yet");
         }
-        RatingEvent.record(this.name, runId, succeeded);
-        storeRating(runId, Rating.of(succeeded), reason);
+        RatingEvent.record(this.name, latest.runId(), succeeded);
+        storeRating(latest.runId(), Rating.of(succeeded), reason);
     }
 
     void storeRating(String runId, Rating rating, String reason) {

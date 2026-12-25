@@ -747,7 +747,7 @@ For a focused recording, pass a custom `.jfc` file enabling only the `airhacks.z
 
 ### Correlation
 
-Every event of one `chat` or `act` invocation carries the same `runId`, so the recording can be grouped instead of guessed at. A tool call issued in parallel runs on its own virtual thread, which makes timestamps and thread ids useless for the job. `Turn` events also carry `iteration`, `depth`, and `parentRunId`, so a delegated run points back at the run that delegated to it and the sub-agent tree can be reconstructed. `Invocation` events carry the model's own `toolUseId`, which ties the event to the exact content block that requested it.
+Every event of one `chat` or `act` invocation carries the same `runId`, so the recording can be grouped instead of guessed at. A tool call issued in parallel runs on its own virtual thread, which makes timestamps and thread ids useless for the job. `Turn` events also carry `iteration`, `depth`, and `parentRunId`, so a delegated run points back at the run that delegated to it and the sub-agent tree can be reconstructed. Their `sessionId` groups the runs of one conversation: it is the `runId` of the run that opened it. `Invocation` events carry the model's own `toolUseId`, which ties the event to the exact content block that requested it.
 
 Filter by `runId` in JDK Mission Control to see one conversation end to end, or read it in code:
 
@@ -814,6 +814,8 @@ transcripts.enabled=true
 ```
 
 Off by default: this writes whole conversations to disk. Records are browsable XHTML pages under `~/.zsmith/[agentName]/memory/transcripts/`, and readable in code through `TranscriptLog.forAgent(name).read(runId)`. The transcript of a delegated run names the run that delegated to it as `parentRunId`; that transcript is in the database of the delegating agent.
+
+Each `chat` is a run of its own and stores the conversation up to that point, so later transcripts repeat the earlier ones. The runs of one conversation share a `sessionId`, the `runId` of its first run; clearing the memory opens a new session. A served agent opens one per HTTP session. The `X-Session-Id` itself is not recorded, because whoever knows it can continue the conversation.
 
 ### Harness
 

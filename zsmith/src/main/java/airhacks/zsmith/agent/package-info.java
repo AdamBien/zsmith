@@ -44,6 +44,8 @@
 /// - R2.20 — Where transcript storage is enabled, the BC shall store the text behind the hashes once per harness identifier and name that identifier on the run's transcript. _(why: a hash says that the instructions changed, only the text says how)_
 /// - R2.21 — If the harness cannot be determined or stored, then the BC shall report the failure and continue the run. _(why: auditing must never take down the run it audits)_
 /// - R2.22 — Where transcript storage is enabled and a delegating run started the conversation, the BC shall name the delegating run on the transcript. _(why: a recording may be off or lost, and a transcript of a child is a task out of nowhere without the run that set it)_
+/// - R2.23 — The BC shall give every run of one conversation the same session identifier, which is the run identifier of the run that opened the conversation. _(why: every run stores the whole conversation so far, so without it one exchange reads like several)_
+/// - R2.24 — The BC shall record the session identifier on every turn and, where transcript storage is enabled, on the transcript.
 ///
 /// ### R3: Execute tools
 /// - R3.1 — If a requested tool is not registered, then the BC shall answer the request with an error result.
@@ -69,6 +71,7 @@
 ///
 /// ### R6: Manage conversation memory
 /// - R6.1 — When memory is cleared, the BC shall discard the conversation history.
+/// - R6.2 — When memory is cleared, the BC shall open a new session with the next run.
 ///
 /// ### R7: Report version
 /// - R7.1 — The BC shall report the framework version resolved from the packaged manifest or version file.
@@ -96,10 +99,12 @@
 /// - Harness — everything around the model that decides how a run plays out, identified by its content
 /// - HarnessEvent — observable record of the harness one run ran on, as hashes
 /// - RatingEvent — observable record of whether one run did its task
+/// - Run — one conversation loop and the session it belongs to
 /// - SubAgentDispatchEvent — observable record of one delegation to a child agent, carrying the delegating run and its depth
 ///
 /// ## Out of scope
 /// - judging whether a run did its task — the caller decides, this BC records
+/// - recording the session identifier of the transport — whoever knows it can continue the conversation, and a recording is handed around
 /// - rating the runs of a served session — no caller of a served agent can reach them
 /// - changes in what a tool does behind an unchanged name, description and schema, and tool permissions — the harness identifier covers neither
 /// - LLM transport and API protocol (`llm`)
