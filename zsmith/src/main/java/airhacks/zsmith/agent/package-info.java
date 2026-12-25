@@ -11,6 +11,7 @@
 /// - `serve-agentcore` — expose per-session chat through the AWS AgentCore runtime contract
 /// - `chat` — run the reasoning loop for a user message and return the final answer
 /// - `act` — run the reasoning loop without a user message
+/// - `rate-run` — record whether the latest run did its task
 /// - `clear-memory` — discard the conversation history
 /// - `report-version` — expose the framework version
 ///
@@ -80,14 +81,25 @@
 /// - R8.6 — While a child agent has never completed a delegation in this installation, the BC shall run delegations to it sequentially, and once one has completed, the BC shall run them in parallel where the delegation permits it. _(why: a first run asks the user to confirm tool permissions, and confirmations from several children at once interleave on the console)_
 /// - R8.7 — The BC shall emit an observable dispatch event for every delegation, carrying the delegating run, the child, the depth, the mode, and the outcome.
 ///
+/// ### R9: Rate a run
+/// - R9.1 — When a run is rated, the BC shall emit an observable rating event with the agent, the identifier of the agent's latest run, and whether that run succeeded. _(why: a model that stops on its own reports the same for a right and a wrong answer, so only the caller can say which it was)_
+/// - R9.2 — Where transcript storage is enabled, when a run is rated, the BC shall add the rating and its reason to that run's transcript. _(why: the reason may quote the answer, so it belongs with the content and not on the event)_
+/// - R9.3 — When a run is rated again, the BC shall replace the earlier rating on the transcript.
+/// - R9.4 — While a run is not rated, the BC shall keep its transcript without a rating. _(why: a run nobody judged is not a success)_
+/// - R9.5 — If a rating is requested before the agent's first run, then the BC shall reject the request.
+/// - R9.6 — If a rating cannot be stored, then the BC shall report the failure and return normally. _(why: auditing must never take down the script it audits)_
+///
 /// ## Entities
 /// - AgentDefaults — configurable fallbacks for name, system prompt, iteration limit, temperature
 /// - AgentTurnEvent — observable record of one loop iteration, carrying the run it belongs to
 /// - Harness — everything around the model that decides how a run plays out, identified by its content
 /// - HarnessEvent — observable record of the harness one run ran on, as hashes
+/// - RatingEvent — observable record of whether one run did its task
 /// - SubAgentDispatchEvent — observable record of one delegation to a child agent, carrying the delegating run and its depth
 ///
 /// ## Out of scope
+/// - judging whether a run did its task — the caller decides, this BC records
+/// - rating the runs of a served session — no caller of a served agent can reach them
 /// - changes in what a tool does behind an unchanged name, description and schema, and tool permissions — the harness identifier covers neither
 /// - LLM transport and API protocol (`llm`)
 /// - tool implementations, schemas, and permission storage (`tools`, `configuration`)

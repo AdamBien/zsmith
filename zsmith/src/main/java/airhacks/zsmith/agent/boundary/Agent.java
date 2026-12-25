@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 import airhacks.zsmith.json.JSONArray;
@@ -19,6 +20,7 @@ import airhacks.zsmith.agent.entity.AgentDefaults;
 import airhacks.zsmith.agent.entity.AgentTurnEvent;
 import airhacks.zsmith.agent.entity.Harness;
 import airhacks.zsmith.agent.entity.HarnessEvent;
+import airhacks.zsmith.agent.entity.RatingEvent;
 import airhacks.zsmith.llm.control.LLM;
 import airhacks.zsmith.llm.entity.ToolChoice;
 import airhacks.zsmith.configuration.control.ZCfg;
@@ -51,12 +53,16 @@ import airhacks.zsmith.tools.boundary.ToolProfiles;
 import airhacks.zsmith.tools.control.LaunchAppTool;
 import airhacks.zsmith.tools.boundary.Tool;
 import airhacks.zsmith.transcripts.boundary.TranscriptLog;
+import airhacks.zsmith.transcripts.entity.Rating;
 import airhacks.zsmith.transcripts.entity.Transcript;
 
 /// `instructions` is the system prompt without the memories recalled into it — the part a
 /// developer authors, and so the part that says whether two runs were instructed alike.
+/// `latestRun` holds the id of the run started last, empty before the first. Like the memory it is
+/// shared by every `with…` copy, so a run can be rated through any of them.
 public record Agent(String name, String systemPrompt, Memory memory, Map<String, Tool> tools, int maxIterations,
-        float temperature, EpisodicMemoryStore episodicMemory, String instructions) {
+        float temperature, EpisodicMemoryStore episodicMemory, String instructions,
+        AtomicReference<String> latestRun) {
 
     public Agent {
         tools = new HashMap<>(tools);
@@ -64,7 +70,8 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
 
     public Agent(String name, String systemPrompt, Memory memory, Map<String, Tool> tools, int maxIterations,
             float temperature, EpisodicMemoryStore episodicMemory) {
-        this(name, systemPrompt, memory, tools, maxIterations, temperature, episodicMemory, systemPrompt);
+        this(name, systemPrompt, memory, tools, maxIterations, temperature, episodicMemory, systemPrompt,
+                new AtomicReference<>());
     }
 
     public static final String version = Version.current();
@@ -147,17 +154,17 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
 
     public Agent withSystemPrompt(String systemPrompt) {
         return new Agent(this.name, systemPrompt, this.memory, this.tools, this.maxIterations, this.temperature,
-                this.episodicMemory);
+                this.episodicMemory, systemPrompt, this.latestRun);
     }
 
     public Agent withMaxIterations(int maxIterations) {
         return new Agent(this.name, this.systemPrompt, this.memory, this.tools, maxIterations, this.temperature,
-                this.episodicMemory, this.instructions);
+                this.episodicMemory, this.instructions, this.latestRun);
     }
 
     public Agent withTemperature(float temperature) {
         return new Agent(this.name, this.systemPrompt, this.memory, this.tools, this.maxIterations, temperature,
-                this.episodicMemory, this.instructions);
+                this.episodicMemory, this.instructions, this.latestRun);
     }
 
     public Agent withEpisodicMemory() {
@@ -174,7 +181,7 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
                 ? this.systemPrompt
                 : this.systemPrompt + "\n\n" + catalog;
         var agent = new Agent(this.name, enrichedPrompt, this.memory, this.tools, this.maxIterations,
-                this.temperature, store, this.instructions);
+                this.temperature, store, this.instructions, this.latestRun);
         agent.tools.put("store_memory", new StoreMemoryTool(store));
         agent.tools.put("recall_memory", new RecallMemoryTool(store));
         agent.tools.put("search_memory", new SearchMemoryTool(store));
@@ -189,7 +196,7 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
 
     public Agent withImprovementLog(ImprovementLog log) {
         var agent = new Agent(this.name, this.systemPrompt, this.memory, this.tools, this.maxIterations,
-                this.temperature, this.episodicMemory, this.instructions);
+                this.temperature, this.episodicMemory, this.instructions, this.latestRun);
         agent.tools.put("report_improvement", new ReportImprovementTool(log));
         return agent;
     }
@@ -228,7 +235,8 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
 
     Agent cloneForSession() {
         return new Agent(this.name, this.systemPrompt, new Memory(), this.tools,
-                this.maxIterations, this.temperature, this.episodicMemory, this.instructions);
+                this.maxIterations, this.temperature, this.episodicMemory, this.instructions,
+                new AtomicReference<>());
     }
 
     public Agent withSkills() {
@@ -247,7 +255,7 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
         var catalog = store.catalog();
         var addition = catalog.isEmpty() ? "" : "\n\n" + catalog;
         var agent = new Agent(this.name, this.systemPrompt + addition, this.memory, this.tools, this.maxIterations,
-                this.temperature, this.episodicMemory, this.instructions + addition);
+                this.temperature, this.episodicMemory, this.instructions + addition, this.latestRun);
         agent.tools.put("load_skill", new LoadSkillTool(store));
         return agent;
     }
@@ -263,7 +271,7 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
         }
         var addition = "\n\n" + inlined;
         return new Agent(this.name, this.systemPrompt + addition, this.memory, this.tools,
-                this.maxIterations, this.temperature, this.episodicMemory, this.instructions + addition);
+                this.maxIterations, this.temperature, this.episodicMemory, this.instructions + addition, this.latestRun);
     }
 
     String chatLoop(ProgressBar progress) {
@@ -277,6 +285,7 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
         /// sub-agent is running, which is what links a child run back into the tree.
         var parent = Correlations.current();
         var run = Correlation.start(parent);
+        this.latestRun.set(run.runId());
         var harnessId = recordHarness(run.runId());
         /// The message that started this loop is recorded already, so anything beyond it is
         /// an earlier exchange.
@@ -450,6 +459,29 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
         TranscriptLog.forAgent(this.name)
                 .save(Transcript.of(runId, this.name, exitReason, turns, this.memory.toJSON().toString())
                         .ranOn(harnessId));
+    }
+
+    /// Records whether the latest run did its task. The loop cannot know: a model that stops on its
+    /// own reports the same whether its answer is right or wrong. Rating a run again replaces the
+    /// earlier rating. The reason is kept with the transcript only.
+    public void rate(boolean succeeded, String reason) {
+        var runId = this.latestRun.get();
+        if (runId == null) {
+            throw new IllegalStateException("Nothing to rate, agent " + this.name + " has not run yet");
+        }
+        RatingEvent.record(this.name, runId, succeeded);
+        storeRating(runId, Rating.of(succeeded), reason);
+    }
+
+    void storeRating(String runId, Rating rating, String reason) {
+        if (!TranscriptLog.enabled()) {
+            return;
+        }
+        try {
+            TranscriptLog.forAgent(this.name).rate(runId, rating, reason);
+        } catch (RuntimeException e) {
+            Log.warning("could not store the rating of run " + runId + ": " + e.getMessage());
+        }
     }
 
     public void clearMemory() {

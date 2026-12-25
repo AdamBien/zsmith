@@ -710,7 +710,7 @@ Run it directly:
 
 ### JFR Configuration
 
-zsmith emits JDK Flight Recorder events for every run's harness, agent turn, LLM API call, tool invocation, sub-agent dispatch, skill load, and memory access, all under the `zsmith` category.
+zsmith emits JDK Flight Recorder events for every run's harness and rating, agent turn, LLM API call, tool invocation, sub-agent dispatch, skill load, and memory access, all under the `zsmith` category.
 
 The simplest way to record them is configuration: no launcher flag, and it travels with the agent when the script is copied:
 
@@ -732,6 +732,7 @@ Open `calculator.jfr` in JDK Mission Control and filter the event browser by cat
 |-------|----------|------------------|
 | `airhacks.zsmith.agent.Turn` | `zsmith / agent` | One iteration of the chat loop with stop reason and tool counts |
 | `airhacks.zsmith.agent.Harness` | `zsmith / agent` | What a run ran on: version, provider, model settings, iteration limit, and hashes of instructions, tools and skills |
+| `airhacks.zsmith.agent.Rating` | `zsmith / agent` | Whether a run did its task, as rated by the script |
 | `airhacks.zsmith.claude.APICall` | `zsmith / claude` | HTTP call to the Anthropic Messages API with token usage and attempt number |
 | `airhacks.zsmith.openai.APICall` | `zsmith / openai` | HTTP call to the OpenAI Chat Completions API with token usage |
 | `airhacks.zsmith.lightmetal.APICall` | `zsmith / lightmetal` | In-process GGUF generation call with token usage |
@@ -825,6 +826,19 @@ jfr print --events airhacks.zsmith.agent.Harness ~/.zsmith/airhacksfm/recordings
 With `transcripts.enabled=true` each transcript names its harness, and the full text is stored once per harness under `~/.zsmith/[agentName]/memory/harnesses/`, readable through `TranscriptLog.forAgent(name).harness(harnessId)`.
 
 Recalled memories are not part of the instructions hash: an agent that remembers something new still runs on the same harness. Two changes go unnoticed: the code of a tool whose name, description and schema stay the same, and tool permissions.
+
+### Rating
+
+A run that ends with `end_turn` only says that the model stopped, not that its answer was right. The script knows, or can ask, so it rates the agent's latest run:
+
+```java
+var answer = calculator.chat("What is 42 * 17?");
+calculator.rate(answer.contains("714"), "expected 714");
+```
+
+This emits a `Rating` event under the run's `runId`. With `transcripts.enabled=true` the rating and its reason are also added to the transcript; the reason never reaches the recording. Rating a run again replaces the earlier rating, and a run nobody rated stays unrated.
+
+Together with the `Harness` event this shows whether a change made an agent better: compare the ratings of the runs before and after it. Runs of [served sessions](#serving-over-http) cannot be rated yet.
 
 ## Serving over HTTP
 

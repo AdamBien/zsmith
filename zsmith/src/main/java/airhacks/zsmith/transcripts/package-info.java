@@ -13,4 +13,6 @@
 ///
 /// Beside the conversations it keeps the harness each one ran on, once per distinct harness: a
 /// conversation can only be held against another when both name what they ran on.
+/// A conversation also keeps the rating it was given, so the runs that did their task can be told
+/// from those that merely came to an end.
 package airhacks.zsmith.transcripts;

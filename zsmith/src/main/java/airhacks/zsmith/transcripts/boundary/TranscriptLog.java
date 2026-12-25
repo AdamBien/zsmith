@@ -11,6 +11,7 @@ import airhacks.zsmith.configuration.control.ZCfg;
 import airhacks.zsmith.htmldb.boundary.HtmlStore;
 import airhacks.zsmith.htmldb.entity.Entry;
 import airhacks.zsmith.logging.control.Log;
+import airhacks.zsmith.transcripts.entity.Rating;
 import airhacks.zsmith.transcripts.entity.Transcript;
 
 /// A `transcripts` table in the agent's own database, alongside its memories and its
@@ -60,6 +61,17 @@ public record TranscriptLog(HtmlStore store) {
             Log.warning("skipping unreadable transcript " + runId + ": " + e.getMessage());
             return Optional.empty();
         }
+    }
+
+    /// Adds to a stored transcript whether its run did the task, replacing an earlier rating.
+    /// Answers false when there is no transcript to add it to, or it could not be written.
+    public boolean rate(String runId, Rating rating, String reason) {
+        var transcript = read(runId);
+        if (transcript.isEmpty()) {
+            Log.warning("no transcript to rate for run " + runId);
+            return false;
+        }
+        return save(transcript.get().rated(rating, reason));
     }
 
     /// Keeps the text of the harness a transcript names. Written once: the id is a hash of the
