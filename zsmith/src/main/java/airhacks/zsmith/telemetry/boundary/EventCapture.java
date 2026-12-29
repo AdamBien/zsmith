@@ -20,6 +20,10 @@ public interface EventCapture {
     /// something an upgrade starts doing.
     String ENABLED = "jfr.enabled";
 
+    /// Off by default even where capture is on: adds the prompts and the tool parameters, and a
+    /// recording that holds content is not one to hand around.
+    String CONTENT_ENABLED = "jfr.content.enabled";
+
     /// `record-events` — begin capturing under the given agent's name.
     ///
     /// Answers where the capture is being written, or nothing at all when none was started —

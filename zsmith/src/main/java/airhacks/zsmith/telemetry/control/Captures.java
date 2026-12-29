@@ -2,15 +2,18 @@ package airhacks.zsmith.telemetry.control;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 
 import jdk.jfr.Configuration;
 import jdk.jfr.FlightRecorder;
 import jdk.jfr.Recording;
 
+import airhacks.zsmith.agent.entity.PromptEvent;
 import airhacks.zsmith.configuration.control.ZCfg;
 import airhacks.zsmith.logging.control.Log;
 import airhacks.zsmith.telemetry.boundary.EventCapture;
+import airhacks.zsmith.tools.entity.ToolParametersEvent;
 
 /// The one recording this JVM may be writing, and the rules for when it may start.
 ///
@@ -25,6 +28,9 @@ public class Captures {
     /// startup noise per run — measured against the leaner profile the difference was under 60KB,
     /// so the fuller one is effectively free.
     static final String SETTINGS = "profile";
+
+    /// The events that hold content. Each is off unless a recording names it.
+    static final List<String> CONTENT_EVENTS = List.of(PromptEvent.NAME, ToolParametersEvent.NAME);
 
     static final long MAX_SIZE = 100L * 1024 * 1024;
 
@@ -53,9 +59,14 @@ public class Captures {
             recording.setDestination(destination);
             recording.setDumpOnExit(true);
             recording.setMaxSize(MAX_SIZE);
+            var withContent = ZCfg.bool(EventCapture.CONTENT_ENABLED, false);
+            if (withContent) {
+                CONTENT_EVENTS.forEach(recording::enable);
+            }
             recording.start();
             current = recording;
-            Log.agent("capturing events to " + destination);
+            Log.agent("capturing events%s to %s"
+                    .formatted(withContent ? " with prompts and tool parameters" : "", destination));
             return Optional.of(destination);
         } catch (Exception e) {
             Log.warning("could not capture events for " + agentName + ": " + e.getMessage());

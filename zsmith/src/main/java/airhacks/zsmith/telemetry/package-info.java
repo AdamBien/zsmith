@@ -55,6 +55,8 @@
 /// - R4.6 — When the JVM exits while capturing, the BC shall write the capture to its destination. _(why: an agent run ends by exiting, so a capture that only survives an explicit stop would be lost on every real run)_
 /// - R4.7 — When a capture is stopped, the BC shall write it to its destination and release it.
 /// - R4.8 — If a capture cannot be started or written, then the BC shall report the failure and leave the run unaffected. _(why: auditing must never take down the run it audits)_
+/// - R4.9 — Where content capture is enabled, when a capture is started, the BC shall include the prompt and the tool parameter events in it.
+/// - R4.10 — Where content capture is not enabled, the BC shall start a capture without them. _(why: a recording is handed around, so content enters it only when asked for)_
 ///
 /// ## Entities
 /// - RunReport — what one run cost and where it went wrong
@@ -63,11 +65,16 @@
 /// ## Decisions
 /// - D1 — Run accounting is built on JDK Flight Recorder. _(why: ordered, replayable, schema'd records with a decoupled consumer, costing nothing while unrecorded; rejected: a bespoke log, which gives neither schema nor replay, and treating the stream as the only copy — JFR withholds offsets, acknowledgement and at-least-once delivery, so it is good enough to notice something and never the place to keep the only copy of it)_
 /// - D2 — The running tally is reported in-process at the LLM call site rather than read from the live event stream. _(why: live observation delivers nothing committed before the stream starts and puts a flush interval between a commit and its delivery, so a per-turn display would lag or miss turns; rejected: driving the tally from live observation, which would reuse the existing folding but cannot be exact for a run still in flight)_
+/// - D3 — Content lives in events of its own that are off until a recording asks for them. _(why: JFR switches whole events and not single fields, and whoever records decides whether content may enter the recording; rejected: content fields on the turn and invocation events, which every recording would carry)_
+/// - D4 — A configuration property switches the content events on, beside the settings of a recording. _(why: this BC starts the capture, which leaves nobody else a place to state its settings; rejected: recording settings only)_
+/// - D5 — Prompts and parameters are recorded unmasked. _(why: a mask that misses one value gives false safety)_
+/// - D6 — The prompts are recorded once per run and not per model call. _(why: every call sends the whole conversation again, so recording the calls would grow with the square of the turns)_
 ///
 /// ## Out of scope
 /// <!-- weighed and deliberately excluded -->
 /// - What a run should have done instead — the stream is what happened, never the counterfactual, and no amount of added telemetry would change that
-/// - The content of a run: prompts, tool inputs, error messages (`transcripts`, found by the same run identifier)
+/// - The conversation of a run: answers, tool results, error messages (`transcripts`, found by the same run identifier)
+/// - Folding prompts and tool parameters into a report
 /// - Emitting the events — every BC emits its own (`agent`, `tools`, `skills`, `episodicmemory`)
 /// - Deciding which LLM calls report usage — a transport reports what it received
 /// - Turning token counts into money

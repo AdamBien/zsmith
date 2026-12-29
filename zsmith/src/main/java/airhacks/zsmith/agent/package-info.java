@@ -48,6 +48,8 @@
 /// - R2.23 — The BC shall give every run of one conversation the same session identifier, which is the run identifier of the run that opened the conversation. _(why: every run stores the whole conversation so far, so without it one exchange reads like several)_
 /// - R2.24 — The BC shall record the session identifier on every turn and, where transcript storage is enabled, on the transcript.
 /// - R2.25 — Where transcript storage is enabled, the BC shall name on the transcript why the loop ended: the stop reason of the last response, `max_iterations` when the iteration limit was reached, or `error` when the loop failed. _(why: a dropped connection read as a reached limit blames the instructions for the network)_
+/// - R2.26 — Where a recording asks for prompts, when a conversation loop begins, the BC shall emit a prompt event with the agent, the run identifier, the system prompt as sent to the model, and the user message. _(why: before the first turn, because a run that dies in it is one whose prompts are wanted)_
+/// - R2.27 — Where no recording asks for prompts, the BC shall emit no prompt event. _(why: a recording is handed around, and a prompt is content)_
 ///
 /// ### R3: Execute tools
 /// - R3.1 — If a requested tool is not registered, then the BC shall answer the request with an error result.
@@ -59,6 +61,9 @@
 /// - R3.7 — When a tool is executed concurrently, the BC shall make the run identifier available to what the tool itself invokes. _(why: a scoped binding does not cross an executor, so nested memory, LLM and sub-agent events would leave the run)_
 /// - R3.8 — While parallel-capable tools of a turn are running, the BC shall run the turn's sequential tools, and shall return the turn's results once both are done. _(why: a question to the user asked beside a delegation would otherwise wait for the sub-agent, adding the time the user takes to the time the sub-agent took)_
 /// - R3.9 — When a tool returns a text that opens with `Error:`, the BC shall record the invocation as `reported_error` and hand the text to the LLM as the tool returned it. _(why: most tools report a missing file or an unreachable host as text, and an invocation recorded as success hides the most frequent failures there are)_
+/// - R3.10 — Where a recording asks for tool parameters, when a requested tool was executed or refused, the BC shall emit a parameters event with the input the model sent and the agent, the run, the iteration, the tool-use identifier, the tool, the outcome and the failure type of its invocation event. _(why: it is read without the invocation event)_
+/// - R3.11 — Where no recording asks for tool parameters, the BC shall emit no parameters event. _(why: same as R2.27 — a model writes file contents and answers of the user into them)_
+/// - R3.12 — Where a recording states a shortest duration, the BC shall emit a parameters event only for a call that took at least that long. _(why: this finds the slow calls together with what they were asked)_
 ///
 /// ### R4: Equip capabilities
 /// - R4.1 — When a tool is registered, the BC shall expose its definition to the LLM on every invocation.
@@ -104,6 +109,7 @@
 /// - Answer — what one conversation loop came back with: its text and why the loop ended
 /// - Harness — everything around the model that decides how a run plays out, identified by its content
 /// - HarnessEvent — observable record of the harness one run ran on, as hashes
+/// - PromptEvent — observable record of the prompts one run started with, off unless a recording asks for it
 /// - RatingEvent — observable record of whether one run did its task
 /// - Run — one conversation loop and the session it belongs to
 /// - SubAgentDispatchEvent — observable record of one delegation to a child agent, carrying the delegating run and its depth

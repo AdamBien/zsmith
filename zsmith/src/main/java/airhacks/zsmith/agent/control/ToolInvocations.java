@@ -14,6 +14,7 @@ import airhacks.zsmith.tools.boundary.Tool;
 import airhacks.zsmith.tools.control.Console;
 import airhacks.zsmith.tools.control.ToolPermission;
 import airhacks.zsmith.tools.entity.ToolInvocationEvent;
+import airhacks.zsmith.tools.entity.ToolParametersEvent;
 import airhacks.zsmith.tools.entity.ToolResult;
 import airhacks.zsmith.tools.entity.ToolUse;
 
@@ -75,7 +76,9 @@ public record ToolInvocations(String agentName, Map<String, Tool> tools) {
     /// same run, on whichever thread it ends up.
     public ToolResult execute(ToolUse toolUse, Correlation correlation) {
         var event = ToolInvocationEvent.of(this.agentName, correlation, toolUse);
+        var parameters = new ToolParametersEvent();
         event.begin();
+        parameters.begin();
         try {
             var tool = this.tools.get(toolUse.name());
             if (tool == null) {
@@ -116,6 +119,12 @@ public record ToolInvocations(String agentName, Map<String, Tool> tools) {
         } finally {
             if (event.shouldCommit()) {
                 event.commit();
+            }
+            /// Ended before the input is serialized, so the duration is the duration of the call.
+            parameters.end();
+            if (parameters.shouldCommit()) {
+                parameters.describe(event, toolUse);
+                parameters.commit();
             }
         }
     }

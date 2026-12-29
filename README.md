@@ -744,6 +744,7 @@ Open `calculator.jfr` in JDK Mission Control and filter the event browser by cat
 |-------|----------|------------------|
 | `airhacks.zsmith.agent.Turn` | `zsmith / agent` | One iteration of the chat loop with stop reason and tool counts |
 | `airhacks.zsmith.agent.Harness` | `zsmith / agent` | What a run ran on: version, provider, model settings, iteration limit, and hashes of instructions, tools and skills |
+| `airhacks.zsmith.agent.Prompt` | `zsmith / agent` | System prompt and user message a run started with. **Off by default** |
 | `airhacks.zsmith.agent.Rating` | `zsmith / agent` | Whether a run did its task, as rated by the script |
 | `airhacks.zsmith.claude.APICall` | `zsmith / claude` | HTTP call to the Anthropic Messages API with token usage, attempt number, and status or failure type |
 | `airhacks.zsmith.openai.APICall` | `zsmith / openai` | HTTP call to the OpenAI Chat Completions API with token usage, and status or failure type |
@@ -751,11 +752,41 @@ Open `calculator.jfr` in JDK Mission Control and filter the event browser by cat
 | `airhacks.zsmith.fm.APICall` | `zsmith / fm` | HTTP call to the local server of the on-device Apple Foundation Model with token usage |
 | `airhacks.zsmith.decider.Decision` | `zsmith / decider` | In-process decision by a Strands Decider model with token usage and elapsed time |
 | `airhacks.zsmith.tools.Invocation` | `zsmith / tools` | Single tool execution with outcome (`success`, `error`, `reported_error`, `denied`, `not_available`), result size, and failure type |
+| `airhacks.zsmith.tools.InvocationParameters` | `zsmith / tools` | Parameters of a single tool execution as JSON, with its outcome and failure type. **Off by default** |
 | `airhacks.zsmith.agent.Dispatch` | `zsmith / agent` | Delegation to a sub-agent with outcome: `success`, or why the sub-agent ended without a finished answer |
 | `airhacks.zsmith.skills.Load` | `zsmith / skills` | Skill read from disk during `SkillStore` init |
 | `airhacks.zsmith.memory.Access` | `zsmith / memory` | Read or write of a persistent memory store |
 
 For a focused recording, pass a custom `.jfc` file enabling only the `airhacks.zsmith.*` events via `settings=zsmith.jfc`.
+
+### Prompts and Tool Parameters
+
+`agent.Prompt` and `tools.InvocationParameters` record content, so both stay off until asked for. In a recording zsmith starts itself, a second property adds them:
+
+```properties
+jfr.enabled=true
+jfr.content.enabled=true
+```
+
+In a recording you start with the JVM flag, the property has no effect. Switch the events on in the flag instead; the `+` is required:
+
+```
+-XX:StartFlightRecording=filename=calculator.jfr,settings=profile,+airhacks.zsmith.agent.Prompt#enabled=true,+airhacks.zsmith.tools.InvocationParameters#enabled=true
+```
+
+Or in a running agent, without a restart, here only for tool calls that take one second or longer:
+
+```
+jcmd <pid> JFR.start name=content settings=none '+airhacks.zsmith.tools.InvocationParameters#enabled=true' '+airhacks.zsmith.tools.InvocationParameters#threshold=1s' filename=content.jfr
+jcmd <pid> JFR.stop name=content
+jfr print --events Prompt,InvocationParameters content.jfr
+```
+
+- **The recording then holds content, unmasked:** whatever the user typed, recalled memories in the system prompt, and everything the model passes to a tool, including the text of files it writes.
+- `Prompt` is emitted once per run, before the first turn, with the system prompt as sent to the model. A sub-agent emits its own, with the task it was given as the user message.
+- `InvocationParameters` is also emitted for refused calls. Its `toolUseId` joins it to the `Invocation` event.
+- Answers and tool results are never recorded; they are in the [transcript](#transcripts).
+- While one recording has these events on, every other recording of the same process receives them too.
 
 ### Correlation
 
@@ -772,7 +803,7 @@ reports.values().stream()
 
 `EventLog.replay(Path)` reads a finished recording whole, which is what you want for anything whose number gets compared against another run's. `EventLog.live()` consumes this JVM's events as they are flushed. Start it *before* constructing the agent it should observe, since events committed before the stream is running are never delivered, and a flush interval sits between a commit and the stream seeing it.
 
-The events deliberately carry no content: no prompts, no tool inputs, no error messages. JFR interns strings per chunk, so verbatim payloads would neither deduplicate nor stay small, and a `.jfr` is an artifact people hand around with no redaction stage. What the stream gives you is which run to look at; what happened in it lives in the transcript.
+By default the events carry no content: no prompts, no tool inputs, no error messages. The two that do are [off until asked for](#prompts-and-tool-parameters). JFR interns strings per chunk, so verbatim payloads would neither deduplicate nor stay small, and a `.jfr` is an artifact people hand around with no redaction stage. What the stream gives you is which run to look at; what happened in it lives in the transcript.
 
 ### Diagnosing a Run
 

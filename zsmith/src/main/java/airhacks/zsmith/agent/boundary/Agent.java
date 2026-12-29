@@ -21,6 +21,7 @@ import airhacks.zsmith.agent.entity.AgentTurnEvent;
 import airhacks.zsmith.agent.entity.Answer;
 import airhacks.zsmith.agent.entity.Harness;
 import airhacks.zsmith.agent.entity.HarnessEvent;
+import airhacks.zsmith.agent.entity.PromptEvent;
 import airhacks.zsmith.agent.entity.RatingEvent;
 import airhacks.zsmith.agent.entity.Run;
 import airhacks.zsmith.llm.control.LLM;
@@ -276,7 +277,7 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
                 this.maxIterations, this.temperature, this.episodicMemory, this.instructions + addition, this.latestRun);
     }
 
-    Answer chatLoop(ProgressBar progress) {
+    Answer chatLoop(String userMessage, ProgressBar progress) {
         /// Where output goes is settled before any is produced, so everything this run reports
         /// lands in one place. Both are declined for a sub-agent: the loop already running owns
         /// them, and it is the one this run belongs to.
@@ -292,6 +293,7 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
         var continued = this.memory.size() > 1;
         var current = startRun(run.runId(), continued);
         var harnessId = recordHarness(run.runId());
+        PromptEvent.record(this.name, run.runId(), this.systemPrompt, userMessage);
         String lastText = null;
         /// What an exception leaves behind; every regular end of the loop names its own reason.
         String exitReason = Answer.FAILED;
@@ -460,7 +462,7 @@ public record Agent(String name, String systemPrompt, Memory memory, Map<String,
 
         var progress = new ProgressBar(this.maxIterations);
         try {
-            return chatLoop(progress);
+            return chatLoop(userMessage, progress);
         } catch (RuntimeException e) {
             var summary = Errors.summarize(e);
             Log.error(summary);
