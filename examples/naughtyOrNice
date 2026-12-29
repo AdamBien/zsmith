@@ -6,10 +6,6 @@ import airhacks.zsmith.decider.entity.Answer;
 import airhacks.zsmith.decider.entity.Decision;
 import airhacks.zsmith.decider.entity.Question;
 
-/// Santa's code review: decides from a Java source file whether its developer was naughty or nice.
-/// The verdict comes from a Strands Decider running in this process, the agent's model only
-/// delivers the news. Naming the decider model in the first line keeps the agent on
-/// `llm.provider`, where `lightmetal.jar` alone would move it to a local chat model.
 void main(String... args) throws IOException {
 
 if (args.length == 0) {
