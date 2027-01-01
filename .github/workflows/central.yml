@@ -19,69 +19,77 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: zsmith
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       # Ahead of the republish guard only because that guard is a Java 25 source
       # script and the runner image has no JDK 25 of its own. The cost is that a
       # taken version is discovered after the toolchain is provisioned and the
       # signing key imported, rather than before.
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: corretto
           java-version: '25'
-          server-id: central
-          server-username: MAVEN_USERNAME
-          server-password: MAVEN_PASSWORD
           gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
-          gpg-passphrase: MAVEN_GPG_PASSPHRASE
 
       # Central rejects a duplicate anyway, but only after a build, a signing
-      # pass and an upload. published reads pom.xml and version.txt from this
-      # directory and exits 0 when the coordinates are already taken.
+      # pass and an upload. published reads .zb and version.txt from the
+      # build directory and exits 0 when the coordinates are already taken, 1 when
+      # they are free, and 2 when it got no usable answer. Only a clear "free" goes on.
       - name: Refuse to republish an existing version
+        working-directory: zsmith
         run: |
-          if ../.github/workflows/published; then
-            echo "That version is immutable. Run zbump, commit, then dispatch again."
-            exit 1
-          fi
+          answer=0
+          "$GITHUB_WORKSPACE/.github/workflows/published" || answer=$?
+          case "$answer" in
+            1) ;;
+            0) echo "That version is immutable. Run zbump, commit, then dispatch again."
+               exit 1 ;;
+            *) echo "Cannot tell whether that version is published. Dispatch again later."
+               exit 1 ;;
+          esac
 
       - name: Fetch zb
-        working-directory: .
         run: |
           curl -fL --retry 8 --retry-delay 5 --retry-all-errors \
             -o zb.jar \
             https://github.com/AdamBien/zb/releases/latest/download/zb.jar
 
-      # The POM sets maven.test.skip, so Maven's own build verifies nothing.
-      # zunit under zb is the only test gate, and it runs against the same commit
-      # Maven is about to publish.
-      - name: Build and test with zb
+      # On the PATH before the build, because zb may run zunit as its post-build hook.
+      - name: Fetch zunit
+        run: |
+          curl -fL --retry 8 --retry-delay 5 --retry-all-errors \
+            -o zunit \
+            https://raw.githubusercontent.com/AdamBien/zunit/main/zunit
+          chmod +x zunit
+          echo "$PWD" >> "$GITHUB_PATH"
+
+      - name: Build
+        working-directory: zsmith
         run: java -jar ../zb.jar
 
-      # version.txt is the source of truth; the literal in pom.xml is allowed to
-      # lag between releases and is overwritten here rather than trusted.
-      - name: Stamp POM version from version.txt
-        run: |
-          mvn -B versions:set \
-            -DnewVersion="$(cat version.txt)" \
-            -DgenerateBackupPoms=false
+      # The hook of zb only warns when a test fails or zunit is missing. This step is
+      # the only test gate, and it runs against the JAR zcentral is about to publish.
+      - name: Test
+        working-directory: zsmith
+        run: zunit
 
-      - name: Deploy to Central
-        run: mvn -B deploy
+      - name: Fetch zcentral
+        run: |
+          curl -fL --retry 8 --retry-delay 5 --retry-all-errors \
+            -o zcentral \
+            https://raw.githubusercontent.com/AdamBien/zcentral/main/zcentral
+          chmod +x zcentral
+          echo "$PWD" >> "$GITHUB_PATH"
+
+      # Uploads and waits for the validation, leaving the irreversible step to a
+      # human: https://central.sonatype.com/publishing/deployments
+      - name: Publish to Central
+        working-directory: zsmith
+        run: zcentral -publish
         env:
           # Central Portal user token — a generated username/password pair,
           # not the portal login.
-          MAVEN_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
-          MAVEN_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
-          MAVEN_GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
-
-      # autoPublish is false in the POM: this uploads and waits for validation,
-      # leaving the irreversible step to a human.
-      - name: Confirm in the Portal
-        run: |
-          echo "Uploaded and validated $(cat version.txt)."
-          echo "Release it at https://central.sonatype.com/publishing/deployments"
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_TOKEN_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_TOKEN_PASSWORD }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}

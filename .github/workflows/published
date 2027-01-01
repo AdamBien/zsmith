@@ -1,12 +1,6 @@
 #!/usr/bin/env -S java --source 25
 
 import module java.net.http;
-import module java.xml;
-
-// java.xml exports javax.xml.datatype.Duration, which collides with the
-// java.time.Duration reached through the implicit java.base import. A
-// single-type import outranks both module imports and settles it.
-import java.time.Duration;
 
 /// published — answers whether this module's current coordinates already exist
 /// on Maven Central.
@@ -17,19 +11,19 @@ import java.time.Duration;
 /// and an upload that Central rejects anyway.
 ///
 /// Takes no arguments on purpose. Every value already has a source of truth in
-/// the module directory — groupId and artifactId in pom.xml, the version in
+/// the module directory — groupId and the JAR name in .zb, the version in
 /// version.txt — and passing them in would create a second place for the same
 /// facts to be written, free to disagree with the first. Run it from the module
 /// directory; it reads both files from the working directory.
 ///
-/// The version deliberately comes from version.txt rather than pom.xml, because
-/// the workflow stamps the POM from version.txt only after this check runs.
+/// zcentral derives the coordinates from the same files, so this check and the
+/// upload cannot disagree.
 ///
 /// Exit codes are the interface — 0 published, 1 not published, 2 unusable
 /// answer. A guard reads as "if this succeeds, refuse to continue".
 
 String name = MethodHandles.lookup().lookupClass().getName();
-String version = "2026-08-08.2";
+String version = "2027-01-01.1";
 
 static final String CENTRAL = "https://repo1.maven.org/maven2/";
 static final int ATTEMPTS = 3;
@@ -48,38 +42,25 @@ record Coordinates(String groupId, String artifactId, String artifactVersion) {
     }
 }
 
-/// Only direct children of <project> are considered. A descendant search would
-/// happily return the first plugin's groupId instead of the project's own.
-Optional<String> childText(Element parent, String tag) {
-    var children = parent.getChildNodes();
-    for (var index = 0; index < children.getLength(); index++) {
-        var child = children.item(index);
-        if (child.getNodeType() == Node.ELEMENT_NODE && child.getNodeName().equals(tag)) {
-            return Optional.of(child.getTextContent().trim());
-        }
-    }
-    return Optional.empty();
-}
-
-Coordinates readCoordinates() throws Exception {
-    var pom = Path.of("pom.xml");
+Coordinates readCoordinates() throws IOException {
+    var configuration = Path.of(".zb");
     var versionFile = Path.of("version.txt");
-    if (!Files.exists(pom) || !Files.exists(versionFile)) {
-        System.err.println("%s: pom.xml and version.txt not found in %s — run from the module directory"
+    if (!Files.exists(configuration) || !Files.exists(versionFile)) {
+        System.err.println("%s: .zb and version.txt not found in %s — run from the module directory"
                 .formatted(name, Path.of("").toAbsolutePath()));
         System.exit(2);
     }
-    var project = DocumentBuilderFactory.newInstance()
-            .newDocumentBuilder()
-            .parse(pom.toFile())
-            .getDocumentElement();
-    var groupId = childText(project, "groupId");
-    var artifactId = childText(project, "artifactId");
-    if (groupId.isEmpty() || artifactId.isEmpty()) {
-        System.err.println(name + ": pom.xml declares no groupId or artifactId");
+    var zb = new Properties();
+    try (var reader = Files.newBufferedReader(configuration)) {
+        zb.load(reader);
+    }
+    var groupId = zb.getProperty("groupId", "").strip();
+    var jarFileName = zb.getProperty("jar.file.name", "").strip();
+    if (groupId.isEmpty() || jarFileName.isEmpty()) {
+        System.err.println(name + ": .zb declares no groupId or jar.file.name");
         System.exit(2);
     }
-    return new Coordinates(groupId.get(), artifactId.get(), Files.readString(versionFile).trim());
+    return new Coordinates(groupId, jarFileName.replaceFirst("\\.jar$", ""), Files.readString(versionFile).strip());
 }
 
 /// A network failure must never be reported as "not published": that answer

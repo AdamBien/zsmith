@@ -20,3 +20,6 @@ buildNumber.properties
 # per-run stdout/stderr captures, which are large and only useful while diagnosing a run
 benchmarks/results/*/
 benchmarks/results
+
+# signed Central bundle written by zcentral
+zcentral-bundle/

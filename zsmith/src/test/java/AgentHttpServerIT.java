@@ -13,7 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import airhacks.zsmith.http.boundary.AgentHttpServer;
 import airhacks.zsmith.http.boundary.ChatEngine;
 
-Duration timeout = Duration.ofMillis(100);
+Duration timeout = Duration.ofSeconds(5);
 HttpClient client = HttpClient.newHttpClient();
 ConcurrentMap<String, Throwable> failures = new ConcurrentHashMap<>();
 

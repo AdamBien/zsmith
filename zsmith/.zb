@@ -7,3 +7,7 @@ resources.dir=<discovered by zb>
 sources.dir=<discovered by zb>
 main.class=ZSmith
 post.build.hook=zunit
+groupId=com.airhacks
+description=Zero-dependency AI agent framework with tool execution, SKILL.md and agentic loop support. Only the Java standard library is required.
+license.name=MIT
+license.url=https://opensource.org/license/mit
